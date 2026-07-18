@@ -405,7 +405,7 @@ public sealed partial class ScannerPage : Page
         portsStack.Children.Add(new TextBlock { Text = "Ports", Opacity = 0.85 });
         var portsBox = new TextBox { Style = _darkTextBoxStyle };
         ConfigureDarkTextBox(portsBox);
-        portsBox.SetBinding(TextBox.TextProperty, new Binding { Path = new PropertyPath("Ports"), Mode = BindingMode.TwoWay });
+        portsBox.SetBinding(TextBox.TextProperty, new Binding { Path = new PropertyPath("Ports"), Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
         portsStack.Children.Add(portsBox);
         Grid.SetColumn(portsStack, 4);
         controlsGrid.Children.Add(portsStack);

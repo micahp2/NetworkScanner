@@ -23,7 +23,6 @@ public sealed class DeviceDetailViewModel : ObservableObject, IDisposable
     private bool _monitorEnabled = true;
     private bool _isPortScanning;
     private string _portScanStatus = string.Empty;
-    private string _deepScanPorts = "22,80,443,8080-8090";
     private DeviceEditSnapshot? _editSnapshot;
     private int? _selectedPort;
 
@@ -63,6 +62,10 @@ public sealed class DeviceDetailViewModel : ObservableObject, IDisposable
             else if (e.PropertyName is nameof(ScannerViewModel.DeepInfoListVersion))
             {
                 PruneSelectionToVisibleDevices();
+            }
+            else if (e.PropertyName is nameof(ScannerViewModel.DeepScanPorts))
+            {
+                RaisePropertyChanged(nameof(DeepScanPorts));
             }
         };
         _monitor.StatsUpdated += UpdateMonitorDisplay;
@@ -219,8 +222,13 @@ public sealed class DeviceDetailViewModel : ObservableObject, IDisposable
 
     public string DeepScanPorts
     {
-        get => _deepScanPorts;
-        set => SetProperty(ref _deepScanPorts, value);
+        get => _scanner.DeepScanPorts;
+        set
+        {
+            if (_scanner.DeepScanPorts == value) return;
+            _scanner.DeepScanPorts = value;
+            RaisePropertyChanged();
+        }
     }
 
     public IEnumerable<string> TagSuggestions => _scanner.GetAllTags();

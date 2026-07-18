@@ -8,12 +8,19 @@
     <Nullable>enable</Nullable>
     <RootNamespace>NetworkScanner</RootNamespace>
     <AssemblyName>NetworkScanner</AssemblyName>
-    <Version>1.0.10</Version>
-    <AssemblyVersion>1.0.10.0</AssemblyVersion>
+    <Version>1.0.11</Version>
+    <AssemblyVersion>1.0.11.0</AssemblyVersion>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
+    <GenerateAssemblyConfigurationAttribute>false</GenerateAssemblyConfigurationAttribute>
+    <GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>
+    <GenerateAssemblyInformationalVersionAttribute>false</GenerateAssemblyInformationalVersionAttribute>
+    <GenerateAssemblyProductAttribute>false</GenerateAssemblyProductAttribute>
+    <GenerateAssemblyTitleAttribute>false</GenerateAssemblyTitleAttribute>
+    <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
     <NoWarn>NETSDK1137</NoWarn>
-    <FileVersion>1.0.10.0</FileVersion>
+    <FileVersion>1.0.11.0</FileVersion>
     <ApplicationIcon>Assets\app_icon.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -35,6 +42,9 @@
     <Page Remove="_scratch\**\*.xaml" />
     <None Remove="_scratch\**\*" />
     <EmbeddedResource Remove="_scratch\**\*" />
+    <Compile Remove="examples\**\*.cs" />
+    <Compile Remove="TestMDns\**\*.cs" />
+    <Compile Remove="TestMDnsMonitor.cs" />
   </ItemGroup>
 
   <ItemGroup>

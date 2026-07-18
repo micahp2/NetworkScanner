@@ -307,7 +307,12 @@ public sealed class DetailsPage : Page
         var portCard = Card(new Thickness(0));
         var portInner = new StackPanel { Spacing = 8, Padding = new Thickness(12) };
         var portBox = new TextBox { PlaceholderText = "22,80,443,8080-8090" };
-        portBox.SetBinding(TextBox.TextProperty, new Binding { Path = new PropertyPath("DeepScanPorts"), Mode = BindingMode.TwoWay });
+        portBox.SetBinding(TextBox.TextProperty, new Binding
+        {
+            Path = new PropertyPath("DeepScanPorts"),
+            Mode = BindingMode.TwoWay,
+            UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
+        });
         portInner.Children.Add(portBox);
         var scanBtn = new Button { Content = "Scan Ports" };
         scanBtn.SetBinding(Button.CommandProperty, new Binding { Path = new PropertyPath("ScanPortsCommand") });

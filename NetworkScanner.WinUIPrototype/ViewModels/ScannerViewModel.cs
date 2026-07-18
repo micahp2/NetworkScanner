@@ -39,6 +39,7 @@ public class ScannerViewModel : ObservableObject
 
     private string _ipRanges = string.Empty;
     private string _ports = "80";
+    private string _deepScanPorts = "22,80,443,8080-8090";
     private string _statusText = "Ready";
     private string _searchText = string.Empty;
     private string _scanButtonText = "Scan";
@@ -119,7 +120,7 @@ public class ScannerViewModel : ObservableObject
 
         PropertyChanged += (s, e) =>
         {
-            if (e.PropertyName is nameof(IPRanges) or nameof(Ports) or nameof(ScanIPv6) or nameof(ShowOffline) or nameof(ShowCached) or nameof(PeriodicScanEnabled) or nameof(PeriodicScanIntervalMinutes))
+            if (e.PropertyName is nameof(IPRanges) or nameof(Ports) or nameof(DeepScanPorts) or nameof(ScanIPv6) or nameof(ShowOffline) or nameof(ShowCached) or nameof(PeriodicScanEnabled) or nameof(PeriodicScanIntervalMinutes))
             {
                 SaveSettings();
             }
@@ -160,6 +161,13 @@ public class ScannerViewModel : ObservableObject
     {
         get => _ports;
         set => SetProperty(ref _ports, value);
+    }
+
+    /// <summary>Ports string used by Deep Info "Scan Ports" (persisted across scans and navigation).</summary>
+    public string DeepScanPorts
+    {
+        get => _deepScanPorts;
+        set => SetProperty(ref _deepScanPorts, value);
     }
 
     public string StatusText
@@ -1470,6 +1478,7 @@ public class ScannerViewModel : ObservableObject
             {
                 IPRanges = IPRanges,
                 Ports = Ports,
+                DeepScanPorts = DeepScanPorts,
                 ScanIPv6 = ScanIPv6,
                 ShowOffline = ShowOffline,
                 ShowCached = ShowCached,
@@ -1504,6 +1513,8 @@ public class ScannerViewModel : ObservableObject
                 {
                     IPRanges = settings.IPRanges;
                     Ports = settings.Ports;
+                    if (!string.IsNullOrWhiteSpace(settings.DeepScanPorts))
+                        DeepScanPorts = settings.DeepScanPorts;
                     ScanIPv6 = settings.ScanIPv6;
                     ShowOffline = settings.ShowOffline;
                     ShowCached = settings.ShowCached;
@@ -1523,6 +1534,7 @@ public class ScannerScopeSettings
 {
     public string IPRanges { get; set; } = string.Empty;
     public string Ports { get; set; } = "80";
+    public string DeepScanPorts { get; set; } = "22,80,443,8080-8090";
     public bool ScanIPv6 { get; set; }
     public bool ShowOffline { get; set; }
     public bool ShowCached { get; set; } = true;

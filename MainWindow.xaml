@@ -137,6 +137,12 @@
                         Click="ColumnsButton_Click" VerticalAlignment="Bottom"
                         Margin="0,0,5,0" />
 
+                <!-- mDNS Monitor Button -->
+                <Button x:Name="MDnsButton" Content="mDNS Monitor" Width="100" Height="24"
+                        FontSize="11" Click="MDnsButton_Click"
+                        VerticalAlignment="Bottom" Margin="0,0,5,0"
+                        ToolTip="Open mDNS/Matter packet monitor" />
+
                 <!-- Find button + Popup -->
                 <Button x:Name="FindButton" Content="Find" Width="44" Height="24"
                         FontSize="11" Click="FindButton_Click"
@@ -442,7 +448,7 @@
                                    NavigateUri="https://github.com/micahp2/NetworkScanner"
                                    RequestNavigate="VersionLink_RequestNavigate"
                                    Foreground="{DynamicResource HeaderTextBrush}">
-                            <Run x:Name="VersionText" Text="v1.0.8" />
+                            <Run x:Name="VersionText" Text="v1.0.11" />
                         </Hyperlink>
                     </TextBlock>
                 </StackPanel>

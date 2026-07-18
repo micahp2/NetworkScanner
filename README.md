@@ -210,6 +210,14 @@ NetworkScanner/
 
 ## Changelog
 
+### v1.0.11
+
+- **Deep Info Port Scan Persistence (WinUI)**:
+  - Port scan list on Deep Info no longer resets after each scan or when leaving the page.
+  - Persists `DeepScanPorts` in app settings (`scope-settings-winui.json`) and syncs the TextBox on every keystroke.
+- **Release Hygiene (WPF)**:
+  - Excluded mDNS example/test sources from the main app build so they no longer produce entry-point warnings.
+
 ### v1.0.10
 
 - **Port Scanning Improvements & Concurrent Scanning (WinUI)**:

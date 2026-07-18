@@ -1201,6 +1201,19 @@ public partial class MainWindow : Window
             MessageBox.Show($"Failed to restart as Administrator: {ex.Message}", "Elevation Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
+
+    private void MDnsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var mdnsWindow = new MDnsMonitorWindow();
+            mdnsWindow.Show();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to open mDNS Monitor: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 }
 
 /// <summary>
