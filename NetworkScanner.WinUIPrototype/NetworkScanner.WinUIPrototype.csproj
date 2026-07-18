@@ -15,9 +15,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableMsixTooling>true</EnableMsixTooling>
     <ApplicationIcon>Assets\app_icon.ico</ApplicationIcon>
-    <Version>1.0.11</Version>
-    <AssemblyVersion>1.0.11.0</AssemblyVersion>
-    <FileVersion>1.0.11.0</FileVersion>
+    <Version>1.0.13</Version>
+    <AssemblyVersion>1.0.13.0</AssemblyVersion>
+    <FileVersion>1.0.13.0</FileVersion>
   
     <AppxMSBuildToolsPath Condition="'$(AppxMSBuildToolsPath)' == '' and Exists('C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\Microsoft.Build.Packaging.Pri.Tasks.dll')">C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\</AppxMSBuildToolsPath>
     <AppxMSBuildToolsPath Condition="'$(AppxMSBuildToolsPath)' == '' and Exists('C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\Microsoft.Build.Packaging.Pri.Tasks.dll')">C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\</AppxMSBuildToolsPath>
@@ -54,5 +54,8 @@
     <Compile Include="..\models\UserDeviceMetadata.cs" Link="Core\Models\UserDeviceMetadata.cs" />
     <Compile Include="..\Core\DeviceIdentityHelper.cs" Link="Core\DeviceIdentityHelper.cs" />
     <Compile Include="..\Core\NetworkScannerUtils.cs" Link="Core\NetworkScannerUtils.cs" />
+    <Compile Include="..\Core\MDnsPacketMonitor.cs" Link="Core\MDnsPacketMonitor.cs" />
+    <Compile Include="..\Core\DiscoveryServiceClassifier.cs" Link="Core\DiscoveryServiceClassifier.cs" />
+    <Compile Include="..\Core\SsdpPacketMonitor.cs" Link="Core\SsdpPacketMonitor.cs" />
   </ItemGroup>
 </Project>

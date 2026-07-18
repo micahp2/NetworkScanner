@@ -1,48 +1,67 @@
-# mDNS/Matter Packet Monitor Guide
+# Discovery Monitor Guide (mDNS / SSDP / Matter)
 
 ## Overview
 
-The `MDnsPacketMonitor` is an asynchronous network scanning module designed to monitor mDNS (Multicast DNS) traffic on port 5353, with specialized support for Matter protocol detection. It implements a sliding window algorithm to track packet rates and detect broadcast storms from IoT devices.
+NetworkScanner’s discovery stack listens for local announcement traffic used by IoT and consumer devices:
+
+| Monitor | Port | Multicast | Notes |
+|---|---|---|---|
+| `MDnsPacketMonitor` | 5353 | `224.0.0.251` / `ff02::fb` | Bonjour / Matter / AirPlay / Cast / … |
+| `SsdpPacketMonitor` | 1900 | `239.255.255.250` | UPnP / SSDP NOTIFY & M-SEARCH replies |
+
+Both share storm detection (15 packets/sec over a 5-second window) and `DiscoveryServiceClassifier` for human-readable service labels.
+
+### WinUI Discovery page
+
+In the WinUI app, open **Discovery** in the left nav:
+
+- Start/stop monitoring; pick a NIC or all interfaces
+- Packet table + storm sources grouped by IP (history via context menu)
+- Protocol filter: All / mDNS / SSDP / Matter
+- Top-bar search with highlight + Find next/prev
+- Click headers to sort; drag edges to resize; drag headers to reorder (layouts persisted)
+
+WPF still exposes the older single-protocol mDNS monitor window.
 
 ## Features
 
-- ✅ **Asynchronous Packet Listening**: Non-blocking UDP socket monitoring on port 5353
+- ✅ **Asynchronous Packet Listening**: Non-blocking UDP sockets
+- ✅ **IPv4 + IPv6 mDNS**: Dual-stack when the OS/interface supports it
+- ✅ **SSDP / UPnP**: Passive 1900 discovery traffic
+- ✅ **Service Classification**: Matter, HomeKit, AirPlay, Google Cast, printers, HTTP, …
 - ✅ **Sliding Window Tracking**: 5-second rolling window for packet rate calculation
-- ✅ **Broadcast Storm Detection**: Triggers warnings when any IP exceeds 15 packets/second
-- ✅ **Matter Protocol Support**: Detects and processes `_matter._tcp` service queries
-- ✅ **Compressed Fabric ID Extraction**: Parses DNS instance headers to extract Matter Fabric IDs
-- ✅ **Full DNS Packet Parsing**: Handles DNS compression, TXT records, and resource records
+- ✅ **Broadcast Storm Detection**: Warnings when any IP exceeds 15 packets/second
+- ✅ **Matter Fabric IDs**: Compressed Fabric ID extraction from Matter instance names
 - ✅ **Event-Driven Architecture**: Subscribe to packet events, storm warnings, and status updates
 
 ## Architecture
 
 ### Core Components
 
-1. **MDnsPacketMonitor**: Main monitoring class
-2. **DnsPacket**: DNS packet structure with header and records
-3. **MDnsPacketEventArgs**: Event data for received packets
-4. **BroadcastStormWarningEventArgs**: Event data for storm detection
+1. **MDnsPacketMonitor**: mDNS listener + DNS parsing
+2. **SsdpPacketMonitor**: SSDP listener + lightweight header parse
+3. **DiscoveryServiceClassifier**: Name → service label mapping
+4. **DnsPacket** / related types: DNS structure used by the mDNS path
+5. **MDnsPacketEventArgs** / **BroadcastStormWarningEventArgs**: Shared event payloads (`Protocol`, `ServiceLabel(s)`, …)
 
 ### Packet Flow
 
 ```
-UDP Socket (Port 5353)
+UDP Socket (5353 or 1900)
     ↓
-Multicast Group Join (224.0.0.251)
+Multicast Group Join
     ↓
 Packet Reception Loop
     ↓
-DNS Packet Parsing
+Parse (DNS or SSDP headers)
     ↓
-Matter Query Detection (_matter._tcp)
+Service Classification
     ↓
 Sliding Window Tracking
     ↓
-Rate Calculation (packets/5 seconds)
+Rate Calculation (packets / window)
     ↓
 Storm Detection (> 15 pps)
-    ↓
-Compressed Fabric ID Extraction
     ↓
 Event Notification
 ```
@@ -54,17 +73,13 @@ Event Notification
 ```csharp
 using NetworkScanner.Core;
 
-// Create monitor instance
 using var monitor = new MDnsPacketMonitor();
 
-// Subscribe to events
 monitor.PacketReceived += (sender, e) =>
 {
+    Console.WriteLine($"{e.Protocol} from {e.SourceIP} [{e.ServiceLabel}] {e.QueryName}");
     if (e.IsMatterQuery)
-    {
-        Console.WriteLine($"Matter packet from {e.SourceIP}");
-        Console.WriteLine($"Fabric ID: {e.CompressedFabricId}");
-    }
+        Console.WriteLine($"  Fabric ID: {e.CompressedFabricId}");
 };
 
 monitor.BroadcastStormDetected += (sender, e) =>
@@ -72,20 +87,24 @@ monitor.BroadcastStormDetected += (sender, e) =>
     Console.WriteLine($"⚠️ STORM: {e}");
 };
 
-// Start monitoring (all interfaces)
 await monitor.StartAsync();
-
-// Monitor for 60 seconds
 await Task.Delay(60000);
-
-// Stop monitoring
 await monitor.StopAsync();
+```
+
+### With SSDP
+
+```csharp
+using var ssdp = new SsdpPacketMonitor();
+ssdp.PacketReceived += (_, e) =>
+    Console.WriteLine($"SSDP {e.SourceIP} {e.Detail}");
+await ssdp.StartAsync();
 ```
 
 ### Monitoring Specific Interface
 
 ```csharp
-// Monitor only the IoT interface
+// Monitor only one NIC address
 await monitor.StartAsync("192.168.1.100");
 ```
 
@@ -409,7 +428,8 @@ Contributions are welcome! Please ensure:
 
 ## Version History
 
-- **v1.0.0** (2026-07-09): Initial release
+- **v1.0.13** (2026-07-18): SSDP monitor, service classifier, IPv6 mDNS, WinUI Discovery page
+- **v1.0.0** (2026-07-09): Initial mDNS / Matter monitor
   - Asynchronous packet listening
   - Sliding window tracking
   - Matter protocol support

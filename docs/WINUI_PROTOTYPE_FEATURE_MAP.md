@@ -68,9 +68,11 @@ This document maps existing **WPF NetworkScanner** capabilities to the new **Win
 
 | Existing capability (single-window WPF) | Prototype mapping (WinUI 3) | Status |
 |---|---|---|
-| Main scanner screen | NavigationView → Scanner page | ✅ Exposed |
-| Advanced settings | NavigationView → Settings page | ✅ Exposed |
-| In-app feature map reference | NavigationView → Feature Map page | ✅ Added |
+| Main scanner screen | NavigationView → Live Scan | ✅ Exposed |
+| Device details | NavigationView → Deep Info | ✅ Exposed |
+| mDNS monitor window | NavigationView → Discovery (mDNS + SSDP) | ✅ Real monitors |
+| Advanced settings | NavigationView → Settings | ✅ Exposed |
+| In-app feature map reference | NavigationView → Feature Map / History | ✅ Added |
 
 ## 8) Architecture Scaffold for Future Implementation
 

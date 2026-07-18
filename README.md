@@ -31,6 +31,7 @@ NetworkScanner is a "vibe-coded" utility designed for sysadmins, developers, and
 | 🌑 **Dark mode** | Follows the Windows system theme; dark title bar via DWM |
 | 📋 **Context menu** | Copy any field · Browse open ports in the browser · Open SSH/RDP/terminal from any row |
 | 🔎 **Find / search** | Popup search bar (Ctrl+F) with live highlighting and ↑/↓ navigation across all columns |
+| 📡 **Discovery monitor (WinUI)** | Live mDNS + SSDP capture with service tags, storm grouping, filter/search/sort |
 | ↕ **Sortable columns** | All columns; IP Address sorts numerically |
 | 📁 **CSV export** | All fields including IPv6 |
 | 🔔 **Sound events** | Windows notification sound on scan complete; critical stop sound when cancelled |
@@ -209,6 +210,23 @@ NetworkScanner/
 ---
 
 ## Changelog
+
+### v1.0.13
+
+- **Discovery Monitor (WinUI)**:
+  - Full **Discovery** nav page for live mDNS (IPv4/IPv6) and SSDP / UPnP traffic, with Matter / Bonjour / AirPlay / Cast service classification.
+  - Storm sources grouped by IP (with event history drill-down); protocol filter; search with match highlight and Find next/prev.
+  - Resizable, reorderable, and sortable columns with horizontal scroll and persisted layouts.
+  - Shared core: `SsdpPacketMonitor`, `DiscoveryServiceClassifier`, and expanded `MDnsPacketMonitor` events.
+- **Title-bar search UX**:
+  - Search next/back no longer trigger accidental maximize/restore (caption drag region separated from interactive controls).
+
+### v1.0.12
+
+- **mDNS Monitor in WinUI**:
+  - Initial WinUI mDNS / Matter monitoring surface linked to shared `MDnsPacketMonitor`.
+- **Release Script**:
+  - `releasemode.bat` publishes both WPF and WinUI as single-file standalone artifacts.
 
 ### v1.0.11
 

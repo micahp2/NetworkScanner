@@ -21,7 +21,7 @@ public sealed class AboutPage : Page
             FontWeight = FontWeights.SemiBold
         });
 
-        var version = typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "1.0.11";
+        var version = typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "1.0.13";
         panel.Children.Add(new TextBlock
         {
             Text = $"Network Scanner WinUI 3 Prototype\nVersion {version}\nCompatibility mode enabled for local XAML stability.",

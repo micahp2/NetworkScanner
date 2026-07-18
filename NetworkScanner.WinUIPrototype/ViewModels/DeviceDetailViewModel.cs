@@ -768,7 +768,9 @@ public sealed class DeviceDetailViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(hint)) hint = "Unknown";
 
         SelectedDevice.OsHint = hint;
-        SelectedDevice.OsHintSource = !string.IsNullOrWhiteSpace(banner) ? source : "heuristic";
+        SelectedDevice.OsHintSource = !string.IsNullOrWhiteSpace(banner)
+            ? (source ?? "banner")
+            : "heuristic";
 
         await _scanner.UpdateUserMetadataAsync(SelectedDevice, new UserDeviceMetadata
         {

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -21,9 +22,11 @@ namespace NetworkScanner.Core
         private const double STORM_THRESHOLD_PPS = 15.0; // packets per second
         private const string MATTER_SERVICE = "_matter._tcp";
 
-        private Socket? _udpSocket;
+        private Socket? _udpSocketV4;
+        private Socket? _udpSocketV6;
         private CancellationTokenSource? _cts;
-        private Task? _listenerTask;
+        private Task? _listenerTaskV4;
+        private Task? _listenerTaskV6;
         private bool _isRunning;
 
         // Sliding window tracker: IP -> List of packet timestamps
@@ -44,7 +47,9 @@ namespace NetworkScanner.Core
         /// <summary>
         /// Starts the asynchronous packet listener on the specified network interface.
         /// </summary>
-        /// <param name="interfaceAddress">The IP address of the IoT interface to monitor. If null, binds to all interfaces.</param>
+        /// <param name="interfaceAddress">
+        /// IPv4 or IPv6 address to bind. Null/empty monitors all interfaces (IPv4 + IPv6 when available).
+        /// </param>
         public async Task StartAsync(string? interfaceAddress = null, CancellationToken cancellationToken = default)
         {
             if (_isRunning)
@@ -56,37 +61,206 @@ namespace NetworkScanner.Core
             
             try
             {
-                // Create UDP socket for mDNS monitoring
-                _udpSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-                _udpSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                
-                IPAddress bindAddress = string.IsNullOrEmpty(interfaceAddress) 
-                    ? IPAddress.Any 
-                    : IPAddress.Parse(interfaceAddress);
-                
-                _udpSocket.Bind(new IPEndPoint(bindAddress, MDNS_PORT));
-                
-                // Join mDNS multicast group (224.0.0.251)
-                var multicastAddress = IPAddress.Parse("224.0.0.251");
-                _udpSocket.SetSocketOption(
-                    SocketOptionLevel.IP,
-                    SocketOptionName.AddMembership,
-                    new MulticastOption(multicastAddress, bindAddress));
+                IPAddress? preferred = null;
+                if (!string.IsNullOrWhiteSpace(interfaceAddress))
+                    preferred = IPAddress.Parse(interfaceAddress);
+
+                var started = new List<string>();
+
+                if (preferred is null || preferred.AddressFamily == AddressFamily.InterNetwork)
+                {
+                    var bindV4 = preferred ?? IPAddress.Any;
+                    _udpSocketV4 = CreateAndBindSocket(AddressFamily.InterNetwork, bindV4);
+                    var joinedV4 = JoinMulticastGroupV4(_udpSocketV4, IPAddress.Parse("224.0.0.251"), bindV4);
+                    if (joinedV4 == 0 && preferred is not null)
+                        throw new InvalidOperationException("Could not join IPv4 mDNS multicast group.");
+                    if (joinedV4 > 0)
+                    {
+                        started.Add($"IPv4:{bindV4}({joinedV4})");
+                        _listenerTaskV4 = Task.Run(() => ListenForPacketsAsync(_udpSocketV4, _cts.Token), _cts.Token);
+                    }
+                    else
+                    {
+                        CleanupSocket(ref _udpSocketV4);
+                    }
+                }
+
+                if (preferred is null || preferred.AddressFamily == AddressFamily.InterNetworkV6)
+                {
+                    try
+                    {
+                        var bindV6 = preferred ?? IPAddress.IPv6Any;
+                        _udpSocketV6 = CreateAndBindSocket(AddressFamily.InterNetworkV6, bindV6);
+                        var joinedV6 = JoinMulticastGroupV6(_udpSocketV6, IPAddress.Parse("ff02::fb"), bindV6);
+                        if (joinedV6 == 0 && preferred is not null)
+                            throw new InvalidOperationException("Could not join IPv6 mDNS multicast group.");
+                        if (joinedV6 > 0)
+                        {
+                            started.Add($"IPv6:{FormatIp(bindV6)}({joinedV6})");
+                            _listenerTaskV6 = Task.Run(() => ListenForPacketsAsync(_udpSocketV6, _cts.Token), _cts.Token);
+                        }
+                        else
+                        {
+                            CleanupSocket(ref _udpSocketV6);
+                        }
+                    }
+                    catch (SocketException ex) when (preferred is null)
+                    {
+                        // IPv6 optional when monitoring "all interfaces"
+                        StatusChanged?.Invoke(this, $"IPv6 mDNS unavailable: {ex.Message}");
+                        CleanupSocket(ref _udpSocketV6);
+                    }
+                }
+
+                if (started.Count == 0)
+                {
+                    throw new InvalidOperationException(
+                        "Could not join mDNS multicast on any IPv4/IPv6 interface.");
+                }
 
                 _isRunning = true;
-                StatusChanged?.Invoke(this, $"mDNS monitor started on {bindAddress}:{MDNS_PORT}");
-
-                // Start the listener task
-                _listenerTask = Task.Run(() => ListenForPacketsAsync(_cts.Token), _cts.Token);
-                
+                StatusChanged?.Invoke(this, $"mDNS monitor started on {string.Join(", ", started)}:{MDNS_PORT}");
                 await Task.CompletedTask;
             }
             catch (Exception ex)
             {
                 _isRunning = false;
+                CleanupAllSockets();
                 StatusChanged?.Invoke(this, $"Failed to start mDNS monitor: {ex.Message}");
                 throw;
             }
+        }
+
+        private static Socket CreateAndBindSocket(AddressFamily family, IPAddress bindAddress)
+        {
+            var socket = new Socket(family, SocketType.Dgram, ProtocolType.Udp);
+            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            if (family == AddressFamily.InterNetworkV6)
+            {
+                try { socket.DualMode = false; } catch { /* older stacks */ }
+            }
+            socket.Bind(new IPEndPoint(bindAddress, MDNS_PORT));
+            return socket;
+        }
+
+        private static string FormatIp(IPAddress address) =>
+            address.Equals(IPAddress.IPv6Any) ? "[::]" : address.ToString();
+
+        /// <summary>
+        /// Joins 224.0.0.251 on one interface, or on every up IPv4 interface when binding to Any.
+        /// </summary>
+        private static int JoinMulticastGroupV4(Socket socket, IPAddress multicastAddress, IPAddress bindAddress)
+        {
+            if (!bindAddress.Equals(IPAddress.Any))
+            {
+                socket.SetSocketOption(
+                    SocketOptionLevel.IP,
+                    SocketOptionName.AddMembership,
+                    new MulticastOption(multicastAddress, bindAddress));
+                return 1;
+            }
+
+            var joined = 0;
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    continue;
+
+                foreach (var addr in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (addr.Address.AddressFamily != AddressFamily.InterNetwork)
+                        continue;
+
+                    try
+                    {
+                        socket.SetSocketOption(
+                            SocketOptionLevel.IP,
+                            SocketOptionName.AddMembership,
+                            new MulticastOption(multicastAddress, addr.Address));
+                        joined++;
+                    }
+                    catch { /* skip */ }
+                }
+            }
+
+            return joined;
+        }
+
+        /// <summary>
+        /// Joins ff02::fb using interface indexes (required on Windows for IPv6 multicast).
+        /// </summary>
+        private static int JoinMulticastGroupV6(Socket socket, IPAddress multicastAddress, IPAddress bindAddress)
+        {
+            var joined = 0;
+
+            if (!bindAddress.Equals(IPAddress.IPv6Any))
+            {
+                var index = FindInterfaceIndex(bindAddress);
+                socket.SetSocketOption(
+                    SocketOptionLevel.IPv6,
+                    SocketOptionName.AddMembership,
+                    new IPv6MulticastOption(multicastAddress, index));
+                return 1;
+            }
+
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                    !ni.Supports(NetworkInterfaceComponent.IPv6))
+                    continue;
+
+                var hasV6 = ni.GetIPProperties().UnicastAddresses
+                    .Any(a => a.Address.AddressFamily == AddressFamily.InterNetworkV6 && !a.Address.IsIPv6LinkLocal);
+                // Link-local is fine for mDNS; include any IPv6-capable NIC.
+                hasV6 = hasV6 || ni.GetIPProperties().UnicastAddresses
+                    .Any(a => a.Address.AddressFamily == AddressFamily.InterNetworkV6);
+
+                if (!hasV6) continue;
+
+                try
+                {
+                    var index = (int)ni.GetIPProperties().GetIPv6Properties().Index;
+                    socket.SetSocketOption(
+                        SocketOptionLevel.IPv6,
+                        SocketOptionName.AddMembership,
+                        new IPv6MulticastOption(multicastAddress, index));
+                    joined++;
+                }
+                catch
+                {
+                    // skip interfaces that reject membership
+                }
+            }
+
+            return joined;
+        }
+
+        private static long FindInterfaceIndex(IPAddress address)
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.GetIPProperties().UnicastAddresses.Any(a => a.Address.Equals(address)))
+                {
+                    try { return ni.GetIPProperties().GetIPv6Properties().Index; }
+                    catch { return 0; }
+                }
+            }
+            return 0;
+        }
+
+        private static void CleanupSocket(ref Socket? socket)
+        {
+            try { socket?.Close(); } catch { /* ignore */ }
+            try { socket?.Dispose(); } catch { /* ignore */ }
+            socket = null;
+        }
+
+        private void CleanupAllSockets()
+        {
+            CleanupSocket(ref _udpSocketV4);
+            CleanupSocket(ref _udpSocketV6);
         }
 
         /// <summary>
@@ -102,44 +276,45 @@ namespace NetworkScanner.Core
             _isRunning = false;
             _cts?.Cancel();
 
-            if (_listenerTask != null)
+            var tasks = new List<Task>();
+            if (_listenerTaskV4 is not null) tasks.Add(_listenerTaskV4);
+            if (_listenerTaskV6 is not null) tasks.Add(_listenerTaskV6);
+
+            if (tasks.Count > 0)
             {
-                try
-                {
-                    await _listenerTask;
-                }
-                catch (OperationCanceledException)
-                {
-                    // Expected when cancelling
-                }
+                try { await Task.WhenAll(tasks); }
+                catch (OperationCanceledException) { /* expected */ }
             }
 
-            _udpSocket?.Close();
-            _udpSocket?.Dispose();
-            _udpSocket = null;
+            CleanupAllSockets();
+            _listenerTaskV4 = null;
+            _listenerTaskV6 = null;
 
             StatusChanged?.Invoke(this, "mDNS monitor stopped");
         }
 
-        private async Task ListenForPacketsAsync(CancellationToken token)
+        private async Task ListenForPacketsAsync(Socket? socket, CancellationToken token)
         {
-            var buffer = new byte[65536];
-            EndPoint remoteEndPoint = new IPEndPoint(IPAddress.Any, 0);
+            if (socket is null) return;
 
-            while (!token.IsCancellationRequested && _udpSocket != null)
+            var buffer = new byte[65536];
+            EndPoint remoteEndPoint = socket.AddressFamily == AddressFamily.InterNetworkV6
+                ? new IPEndPoint(IPAddress.IPv6Any, 0)
+                : new IPEndPoint(IPAddress.Any, 0);
+            var lastErrorAt = DateTime.MinValue;
+
+            while (!token.IsCancellationRequested && socket.IsBound)
             {
                 try
                 {
-                    if (_udpSocket.Poll(100000, SelectMode.SelectRead)) // 100ms timeout
+                    if (socket.Poll(100000, SelectMode.SelectRead))
                     {
-                        var bytesReceived = _udpSocket.ReceiveFrom(buffer, ref remoteEndPoint);
+                        var bytesReceived = socket.ReceiveFrom(buffer, ref remoteEndPoint);
                         
                         if (bytesReceived > 0)
                         {
                             var sourceIp = ((IPEndPoint)remoteEndPoint).Address.ToString();
                             var timestamp = DateTime.UtcNow;
-                            
-                            // Process the packet
                             await ProcessPacketAsync(buffer, bytesReceived, sourceIp, timestamp);
                         }
                     }
@@ -147,6 +322,10 @@ namespace NetworkScanner.Core
                     {
                         await Task.Delay(1, token);
                     }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch (SocketException ex) when (ex.SocketErrorCode == SocketError.Interrupted || 
                                                    ex.SocketErrorCode == SocketError.OperationAborted)
@@ -159,7 +338,11 @@ namespace NetworkScanner.Core
                 }
                 catch (Exception ex)
                 {
-                    StatusChanged?.Invoke(this, $"Error receiving packet: {ex.Message}");
+                    if ((DateTime.UtcNow - lastErrorAt).TotalSeconds >= 2)
+                    {
+                        lastErrorAt = DateTime.UtcNow;
+                        StatusChanged?.Invoke(this, $"Error receiving packet: {ex.Message}");
+                    }
                 }
             }
         }
@@ -168,21 +351,20 @@ namespace NetworkScanner.Core
         {
             try
             {
-                // Parse DNS packet
                 var dnsPacket = ParseDnsPacket(buffer, length);
-                
                 if (dnsPacket == null)
-                {
                     return;
-                }
 
-                // Check if this is a Matter-related query
-                bool isMatterQuery = dnsPacket.Queries.Any(q => q.Name.Contains(MATTER_SERVICE, StringComparison.OrdinalIgnoreCase));
-                
-                // Track packet in sliding window
+                var names = dnsPacket.Queries.Select(q => q.Name)
+                    .Concat(dnsPacket.Answers.Select(a => a.Name))
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .ToList();
+
+                var labels = DiscoveryServiceClassifier.ClassifyDnsNames(names);
+                var isMatterQuery = DiscoveryServiceClassifier.IsMatter(labels) ||
+                    names.Any(n => n.Contains(MATTER_SERVICE, StringComparison.OrdinalIgnoreCase));
+
                 TrackPacket(sourceIp, timestamp);
-                
-                // Check for broadcast storm
                 double currentRate = CalculatePacketRate(sourceIp, timestamp);
                 
                 if (currentRate > STORM_THRESHOLD_PPS)
@@ -192,18 +374,18 @@ namespace NetworkScanner.Core
                         SourceIP = sourceIp,
                         PacketsPerSecond = currentRate,
                         Timestamp = timestamp,
-                        IsMatterRelated = isMatterQuery
+                        IsMatterRelated = isMatterQuery,
+                        Protocol = DiscoveryServiceClassifier.ProtocolMdns,
+                        ServiceLabels = labels.ToList()
                     });
                 }
 
-                // Extract Compressed Fabric ID if this is a Matter query
                 string? compressedFabricId = null;
                 if (isMatterQuery)
-                {
                     compressedFabricId = ExtractCompressedFabricId(dnsPacket);
-                }
 
-                // Raise packet received event
+                var queryName = names.FirstOrDefault() ?? string.Empty;
+
                 PacketReceived?.Invoke(this, new MDnsPacketEventArgs
                 {
                     SourceIP = sourceIp,
@@ -211,7 +393,11 @@ namespace NetworkScanner.Core
                     PacketLength = length,
                     IsMatterQuery = isMatterQuery,
                     CompressedFabricId = compressedFabricId,
-                    DnsPacket = dnsPacket
+                    DnsPacket = dnsPacket,
+                    Protocol = DiscoveryServiceClassifier.ProtocolMdns,
+                    ServiceLabels = labels.ToList(),
+                    ServiceLabel = DiscoveryServiceClassifier.JoinLabels(labels),
+                    QueryName = queryName
                 });
 
                 await Task.CompletedTask;
@@ -540,6 +726,21 @@ namespace NetworkScanner.Core
         public bool IsMatterQuery { get; set; }
         public string? CompressedFabricId { get; set; }
         public DnsPacket? DnsPacket { get; set; }
+
+        /// <summary>mDNS or SSDP.</summary>
+        public string Protocol { get; set; } = DiscoveryServiceClassifier.ProtocolMdns;
+
+        /// <summary>Human-readable service labels, e.g. Matter, HomeKit, AirPlay.</summary>
+        public List<string> ServiceLabels { get; set; } = new();
+
+        /// <summary>Comma-joined <see cref="ServiceLabels"/> for display.</summary>
+        public string ServiceLabel { get; set; } = string.Empty;
+
+        /// <summary>Primary DNS/SSDP name shown in the query column.</summary>
+        public string QueryName { get; set; } = string.Empty;
+
+        /// <summary>Optional extra detail (SSDP method/location, etc.).</summary>
+        public string Detail { get; set; } = string.Empty;
     }
 
     public class BroadcastStormWarningEventArgs : EventArgs
@@ -548,11 +749,17 @@ namespace NetworkScanner.Core
         public double PacketsPerSecond { get; set; }
         public DateTime Timestamp { get; set; }
         public bool IsMatterRelated { get; set; }
+        public string Protocol { get; set; } = DiscoveryServiceClassifier.ProtocolMdns;
+        public List<string> ServiceLabels { get; set; } = new();
 
         public override string ToString()
         {
-            return $"mDNS_BROADCAST_STORM: IP {SourceIP} exceeded threshold with {PacketsPerSecond:F2} packets/sec" +
-                   (IsMatterRelated ? " (Matter-related)" : "");
+            var services = ServiceLabels.Count > 0
+                ? $" [{DiscoveryServiceClassifier.JoinLabels(ServiceLabels)}]"
+                : string.Empty;
+            return $"{Protocol}_STORM: IP {SourceIP} exceeded threshold with {PacketsPerSecond:F2} packets/sec" +
+                   (IsMatterRelated ? " (Matter-related)" : "") +
+                   services;
         }
     }
 

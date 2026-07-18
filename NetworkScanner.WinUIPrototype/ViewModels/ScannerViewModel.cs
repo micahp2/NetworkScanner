@@ -133,6 +133,13 @@ public class ScannerViewModel : ObservableObject
 
     public void RefreshScopeFilters() => RefreshFilteredResults();
 
+    public ScanResultRow? FindDeviceByIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return null;
+        return _allResults.FirstOrDefault(r =>
+            string.Equals(r.IPAddress, ip, StringComparison.OrdinalIgnoreCase));
+    }
+
     public ObservableCollection<string> DetectedRanges { get; } = new();
     public ObservableCollection<ScanResultRow> Results { get; }
     public ObservableCollection<ScanResultRow> DeepInfoDevices { get; } = new();

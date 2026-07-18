@@ -45,12 +45,18 @@ public sealed partial class MainWindow : Window
 
     private Button _liveScanBtn = null!;
     private Button _deepInfoBtn = null!;
+    private Button _mdnsBtn = null!;
     private Button _historyBtn = null!;
     private Button _aboutBtn = null!;
+    private MDnsPage? _mdnsPage;
+    private string _currentView = "live";
+    private string? _discoverySearchStatus;
+    private bool _discoveryCanNavigate;
     private Button _settingsBtn = null!;
 
     private TextBlock _liveScanLabel = null!;
     private TextBlock _deepInfoLabel = null!;
+    private TextBlock _mdnsLabel = null!;
     private TextBlock _historyLabel = null!;
     private TextBlock _aboutLabel = null!;
     private TextBlock _settingsLabel = null!;
@@ -81,11 +87,13 @@ public sealed partial class MainWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var topBar = BuildTopBar(out _searchToggleBtn);
+        var topBar = BuildTopBar(out _searchToggleBtn, out var titleDragRegion);
         Grid.SetRow(topBar, 0);
         root.Children.Add(topBar);
 
-        SetTitleBar(topBar);
+        // Only the brand/drag strip is the caption region. Putting search buttons inside
+        // SetTitleBar makes rapid clicks trigger maximize/restore (title-bar double-click).
+        SetTitleBar(titleDragRegion);
 
         var body = new Grid();
         _navColumn = new ColumnDefinition { Width = new GridLength(220) };
@@ -125,9 +133,11 @@ public sealed partial class MainWindow : Window
 
         (_liveScanBtn, _liveScanLabel) = BuildNavButton(Symbol.Find, "Live Scan", () => SelectView("live"));
         (_deepInfoBtn, _deepInfoLabel) = BuildNavButton(Symbol.Preview, "Deep Info", () => SelectView("deep"));
+        (_mdnsBtn, _mdnsLabel) = BuildNavButton(Symbol.Map, "Discovery", () => SelectView("mdns"));
         (_historyBtn, _historyLabel) = BuildNavButton(Symbol.Clock, "History", () => SelectView("history"));
         topNav.Children.Add(_liveScanBtn);
         topNav.Children.Add(_deepInfoBtn);
+        topNav.Children.Add(_mdnsBtn);
         topNav.Children.Add(_historyBtn);
 
         Grid.SetRow(topNav, 0);
@@ -165,7 +175,7 @@ public sealed partial class MainWindow : Window
         UpdateSearchButtonVisual();
     }
 
-    private FrameworkElement BuildTopBar(out Button searchToggleBtn)
+    private FrameworkElement BuildTopBar(out Button searchToggleBtn, out FrameworkElement titleDragRegion)
     {
         var border = new Border
         {
@@ -178,14 +188,22 @@ public sealed partial class MainWindow : Window
         };
 
         var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var dragRegion = new Grid
+        {
+            Background = Brush(0x00, 0x00, 0x00, 0x00),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        dragRegion.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        dragRegion.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        dragRegion.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var icon = new FontIcon { Glyph = "\uE968", FontSize = 18, VerticalAlignment = VerticalAlignment.Center, Foreground = Accent };
         Grid.SetColumn(icon, 0);
-        row.Children.Add(icon);
+        dragRegion.Children.Add(icon);
 
         var name = new TextBlock
         {
@@ -197,17 +215,23 @@ public sealed partial class MainWindow : Window
             Foreground = TextPrimary
         };
         Grid.SetColumn(name, 1);
-        row.Children.Add(name);
+        dragRegion.Children.Add(name);
+
+        // Empty star column keeps the drag hit-target wide for move/maximize gestures.
+        Grid.SetColumn(dragRegion, 0);
+        row.Children.Add(dragRegion);
+        titleDragRegion = dragRegion;
 
         var searchSurface = new Border
         {
             Height = 34,
+            Width = 420,
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
             BorderBrush = BorderSubtle,
             Background = Brush(0xFF, 0x11, 0x12, 0x14),
             Padding = new Thickness(6, 0, 6, 0),
-            Margin = new Thickness(0)
+            Margin = new Thickness(12, 0, 0, 0)
         };
 
         var searchGrid = new Grid();
@@ -240,7 +264,7 @@ public sealed partial class MainWindow : Window
         {
             if (e.Key == Windows.System.VirtualKey.Enter)
             {
-                _vm.FindNextCommand.Execute(null);
+                ExecuteFindNext();
                 e.Handled = true;
             }
             else if (e.Key == Windows.System.VirtualKey.Escape)
@@ -261,11 +285,6 @@ public sealed partial class MainWindow : Window
             Visibility = Visibility.Collapsed,
             TextAlignment = TextAlignment.Right
         };
-        _searchStatusText.SetBinding(TextBlock.TextProperty, new Binding
-        {
-            Source = _vm,
-            Path = new PropertyPath("SearchStatusText")
-        });
         Grid.SetColumn(_searchStatusText, 1);
         searchGrid.Children.Add(_searchStatusText);
 
@@ -284,11 +303,8 @@ public sealed partial class MainWindow : Window
                 Foreground = TextMuted
             }
         };
-        _searchPrevBtn.SetBinding(Button.CommandProperty, new Binding
-        {
-            Source = _vm,
-            Path = new PropertyPath("FindPreviousCommand")
-        });
+        SuppressTitleBarDoubleClick(_searchPrevBtn);
+        _searchPrevBtn.Click += (_, _) => ExecuteFindPrevious();
         Grid.SetColumn(_searchPrevBtn, 2);
         searchGrid.Children.Add(_searchPrevBtn);
 
@@ -307,11 +323,8 @@ public sealed partial class MainWindow : Window
                 Foreground = TextMuted
             }
         };
-        _searchNextBtn.SetBinding(Button.CommandProperty, new Binding
-        {
-            Source = _vm,
-            Path = new PropertyPath("FindNextCommand")
-        });
+        SuppressTitleBarDoubleClick(_searchNextBtn);
+        _searchNextBtn.Click += (_, _) => ExecuteFindNext();
         Grid.SetColumn(_searchNextBtn, 3);
         searchGrid.Children.Add(_searchNextBtn);
 
@@ -325,6 +338,7 @@ public sealed partial class MainWindow : Window
             BorderBrush = Brush(0x00, 0x00, 0x00, 0x00),
             Foreground = TextPrimary
         };
+        SuppressTitleBarDoubleClick(searchToggleBtn);
         searchToggleBtn.Click += (_, _) =>
         {
             var hasText = !string.IsNullOrWhiteSpace(_vm.SearchText);
@@ -349,11 +363,17 @@ public sealed partial class MainWindow : Window
         searchGrid.Children.Add(searchToggleBtn);
 
         searchSurface.Child = searchGrid;
-        Grid.SetColumn(searchSurface, 3);
+        SuppressTitleBarDoubleClick(searchSurface);
+        Grid.SetColumn(searchSurface, 1);
         row.Children.Add(searchSurface);
 
         border.Child = row;
         return border;
+    }
+
+    private static void SuppressTitleBarDoubleClick(UIElement element)
+    {
+        element.DoubleTapped += (_, e) => e.Handled = true;
     }
 
     private void Vm_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -374,6 +394,10 @@ public sealed partial class MainWindow : Window
 
         var hasText = !string.IsNullOrWhiteSpace(_vm.SearchText);
         var active = _vm.IsSearching || hasText;
+        var onDiscovery = _currentView == "mdns";
+        var canNavigate = onDiscovery
+            ? (_discoveryCanNavigate || (_mdnsPage?.CanNavigateDiscoverySearch ?? false))
+            : _vm.CanNavigateSearch;
 
         _searchToggleBtn.Content = new SymbolIcon(active ? Symbol.Cancel : Symbol.Find)
         {
@@ -381,16 +405,12 @@ public sealed partial class MainWindow : Window
         };
         ToolTipService.SetToolTip(_searchToggleBtn, active ? "Cancel search" : "Search");
 
-        var navVisible = (active && _vm.CanNavigateSearch) ? Visibility.Visible : Visibility.Collapsed;
+        var navVisible = (active && canNavigate) ? Visibility.Visible : Visibility.Collapsed;
         if (_searchPrevBtn is not null)
-        {
             _searchPrevBtn.Visibility = navVisible;
-        }
 
         if (_searchNextBtn is not null)
-        {
             _searchNextBtn.Visibility = navVisible;
-        }
 
         if (_searchStatusText is not null)
         {
@@ -398,7 +418,40 @@ public sealed partial class MainWindow : Window
             _searchStatusText.Foreground = active ? TextPrimary : TextMuted;
             _searchStatusText.MaxWidth = 120;
             _searchStatusText.TextTrimming = TextTrimming.CharacterEllipsis;
+            _searchStatusText.Text = onDiscovery
+                ? (_discoverySearchStatus ?? (hasText ? "…" : string.Empty))
+                : _vm.SearchStatusText;
         }
+    }
+
+    public void SetDiscoverySearchOverride(string status, bool canNavigate)
+    {
+        _discoverySearchStatus = status;
+        _discoveryCanNavigate = canNavigate;
+        UpdateSearchButtonVisual();
+    }
+
+    public void ClearDiscoverySearchOverride()
+    {
+        _discoverySearchStatus = null;
+        _discoveryCanNavigate = false;
+        UpdateSearchButtonVisual();
+    }
+
+    private void ExecuteFindNext()
+    {
+        if (_currentView == "mdns" && _mdnsPage is not null)
+            _mdnsPage.FindNextMatch();
+        else
+            _vm.FindNextCommand.Execute(null);
+    }
+
+    private void ExecuteFindPrevious()
+    {
+        if (_currentView == "mdns" && _mdnsPage is not null)
+            _mdnsPage.FindPreviousMatch();
+        else
+            _vm.FindPreviousCommand.Execute(null);
     }
 
     private (Button button, TextBlock label) BuildNavButton(Symbol symbol, string text, Action click)
@@ -449,6 +502,7 @@ public sealed partial class MainWindow : Window
     {
         _liveScanLabel.Visibility = v;
         _deepInfoLabel.Visibility = v;
+        _mdnsLabel.Visibility = v;
         _historyLabel.Visibility = v;
         _aboutLabel.Visibility = v;
         _settingsLabel.Visibility = v;
@@ -463,8 +517,10 @@ public sealed partial class MainWindow : Window
 
     private void SelectView(string view)
     {
+        _currentView = view;
         StyleNavButton(_liveScanBtn, view == "live");
         StyleNavButton(_deepInfoBtn, view == "deep");
+        StyleNavButton(_mdnsBtn, view == "mdns");
         StyleNavButton(_historyBtn, view == "history");
         StyleNavButton(_aboutBtn, view == "about");
         StyleNavButton(_settingsBtn, view == "settings");
@@ -473,11 +529,17 @@ public sealed partial class MainWindow : Window
         {
             "live" => new ScannerPage(),
             "deep" => new DetailsPage(),
+            "mdns" => _mdnsPage ??= new MDnsPage(),
             "history" => new FeatureMapPage(),
             "about" => new AboutPage(),
             "settings" => new SettingsPage(),
             _ => new ScannerPage()
         };
+
+        if (view != "mdns")
+            ClearDiscoverySearchOverride();
+        else
+            UpdateSearchButtonVisual();
     }
 
     private void StyleNavButton(Button button, bool selected)
@@ -582,6 +644,8 @@ public sealed partial class MainWindow : Window
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
         TrySaveWindowPlacement();
+        if (_mdnsPage is not null)
+            _ = _mdnsPage.StopIfRunningAsync();
     }
 
     private void TryRestoreWindowPlacement()
