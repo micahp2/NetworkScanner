@@ -1,0 +1,635 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace NetworkScanner.Common;
+
+/// <summary>
+/// ListView table with resizable / reorderable / sortable columns and horizontal scroll,
+/// matching the Live Scan column interaction model.
+/// </summary>
+public sealed class ResizableColumnTable
+{
+    private readonly List<ColumnDef> _columns;
+    private readonly List<string> _columnOrder;
+    private readonly double[] _columnWidths;
+    private readonly double[] _minWidths;
+    private readonly Dictionary<string, Border> _headerCells = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FontIcon> _sortIcons = new(StringComparer.Ordinal);
+    private readonly List<ColumnDefinition> _headerColumns = new();
+    private readonly string _layoutPath;
+    private readonly Grid _tableGrid;
+    private readonly Grid _headerGrid;
+    private readonly TranslateTransform _dragTranslation = new();
+    private readonly bool _bindSearchHighlight;
+
+    private bool _isResizingColumn;
+    private int _resizingColumnIndex = -1;
+    private double _resizeStartX;
+    private double _resizeStartWidth;
+    private bool _isDraggingColumn;
+    private string? _draggingColumnKey;
+    private Point _pointerPressStartPos;
+    private string? _sortColumn;
+    private bool _sortAscending = true;
+
+    public ResizableColumnTable(
+        IReadOnlyList<ColumnDef> columns,
+        string layoutFileName,
+        object itemsSource,
+        bool bindSearchHighlight = false)
+    {
+        if (columns.Count == 0)
+            throw new ArgumentException("At least one column is required.", nameof(columns));
+
+        _columns = columns.ToList();
+        _columnOrder = columns.Select(c => c.Key).ToList();
+        _columnWidths = columns.Select(c => c.DefaultWidth).ToArray();
+        _minWidths = columns.Select(c => c.MinWidth).ToArray();
+        _bindSearchHighlight = bindSearchHighlight;
+        _layoutPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NetworkScanner",
+            layoutFileName);
+
+        LoadLayoutOrDefault();
+
+        _tableGrid = new Grid { Width = TotalWidth };
+        _tableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _tableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var headerBorder = new Border
+        {
+            Background = Brush(0xFF, 0x1D, 0x1F, 0x23),
+            BorderBrush = Brush(0xFF, 0x33, 0x36, 0x3D),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(0),
+            Margin = new Thickness(4, 0, 4, 0)
+        };
+
+        _headerGrid = new Grid();
+        RebuildHeader();
+        headerBorder.Child = _headerGrid;
+        Grid.SetRow(headerBorder, 0);
+        _tableGrid.Children.Add(headerBorder);
+
+        ListView = new ListView
+        {
+            ItemsSource = itemsSource,
+            SelectionMode = ListViewSelectionMode.Extended,
+            IsItemClickEnabled = false,
+            Background = Brush(0xFF, 0x11, 0x12, 0x14),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            ItemContainerTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection(),
+            ItemContainerStyle = BuildItemContainerStyle(),
+            ItemTemplate = BuildRowTemplate(),
+            Margin = new Thickness(4, 0, 4, 0)
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(ListView, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetHorizontalScrollMode(ListView, ScrollMode.Disabled);
+
+        Grid.SetRow(ListView, 1);
+        _tableGrid.Children.Add(ListView);
+
+        var scroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Enabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Disabled,
+            Content = _tableGrid
+        };
+        scroll.SizeChanged += (_, _) =>
+        {
+            if (scroll.ActualHeight > 0)
+                _tableGrid.MinHeight = scroll.ActualHeight;
+        };
+
+        Root = scroll;
+    }
+
+    public FrameworkElement Root { get; }
+    public ListView ListView { get; }
+    public event Action<string>? ColumnSortRequested;
+
+    public string? SortColumn => _sortColumn;
+    public bool SortAscending => _sortAscending;
+
+    public void SetSortState(string? columnKey, bool ascending)
+    {
+        _sortColumn = columnKey;
+        _sortAscending = ascending;
+        UpdateSortIndicators();
+    }
+
+    private double TotalWidth => _columnWidths.Sum() + 12;
+
+    private void RebuildHeader()
+    {
+        _headerGrid.Children.Clear();
+        _headerGrid.ColumnDefinitions.Clear();
+        _headerColumns.Clear();
+        _headerCells.Clear();
+        _sortIcons.Clear();
+
+        for (var i = 0; i < _columnOrder.Count; i++)
+        {
+            var colDef = new ColumnDefinition { Width = new GridLength(_columnWidths[i]) };
+            _headerGrid.ColumnDefinitions.Add(colDef);
+            _headerColumns.Add(colDef);
+        }
+
+        for (var i = 0; i < _columnOrder.Count; i++)
+        {
+            var key = _columnOrder[i];
+            var def = GetDef(key);
+            AddHeaderCell(def, i);
+        }
+
+        for (var i = 0; i < _columnOrder.Count; i++)
+            AddColumnResizeGrip(i);
+
+        UpdateSortIndicators();
+    }
+
+    private void AddHeaderCell(ColumnDef def, int col)
+    {
+        var icon = new FontIcon
+        {
+            Glyph = "\uE70D",
+            FontSize = 11,
+            Foreground = Brush(0xFF, 0x8C, 0x90, 0x98),
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var label = new TextBlock
+        {
+            Text = def.Header,
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Opacity = 0.9,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var stack = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        stack.Children.Add(label);
+        stack.Children.Add(icon);
+
+        var highlight = new Border
+        {
+            CornerRadius = new CornerRadius(3),
+            Padding = new Thickness(8, 6, 8, 6),
+            Child = stack,
+            Background = Brush(0x00, 0x00, 0x00, 0x00),
+            BorderBrush = Brush(0x00, 0x00, 0x00, 0x00),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0)
+        };
+
+        highlight.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Header_PointerPressed), true);
+        highlight.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Header_PointerMoved), true);
+        highlight.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Header_PointerReleased), true);
+        highlight.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(Header_PointerCaptureLost), true);
+
+        _headerCells[def.Key] = highlight;
+        _sortIcons[def.Key] = icon;
+        Grid.SetColumn(highlight, col);
+        _headerGrid.Children.Add(highlight);
+    }
+
+    private void UpdateSortIndicators()
+    {
+        foreach (var (key, icon) in _sortIcons)
+        {
+            var cell = _headerCells[key];
+            var isActive = string.Equals(key, _sortColumn, StringComparison.OrdinalIgnoreCase);
+            if (isActive)
+            {
+                icon.Glyph = _sortAscending ? "\uE70E" : "\uE70D";
+                icon.Foreground = Brush(0xFF, 0x4A, 0x8D, 0xF7);
+                cell.Background = Brush(0x33, 0x4A, 0x8D, 0xF7);
+                cell.BorderBrush = Brush(0x66, 0x4A, 0x8D, 0xF7);
+            }
+            else
+            {
+                icon.Glyph = "\uE70D";
+                icon.Foreground = Brush(0xFF, 0x8C, 0x90, 0x98);
+                if (!_isDraggingColumn || !string.Equals(key, _draggingColumnKey, StringComparison.Ordinal))
+                {
+                    cell.Background = Brush(0x00, 0x00, 0x00, 0x00);
+                    cell.BorderBrush = Brush(0x00, 0x00, 0x00, 0x00);
+                }
+            }
+        }
+    }
+
+    private void AddColumnResizeGrip(int leftColumnIndex)
+    {
+        var lastColumn = _headerGrid.ColumnDefinitions.Count - 1;
+        var isLastEdge = leftColumnIndex >= lastColumn;
+        var hostColumn = isLastEdge ? lastColumn : Math.Min(leftColumnIndex + 1, lastColumn);
+
+        var line = new Border
+        {
+            Width = 1,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalAlignment = isLastEdge ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            Margin = isLastEdge ? new Thickness(0, 0, -1, 0) : new Thickness(-1, 0, 0, 0),
+            Background = Brush(0x88, 0x8D, 0x96, 0xA4),
+            IsHitTestVisible = false
+        };
+
+        var grip = new Grid
+        {
+            Width = 14,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalAlignment = isLastEdge ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            Margin = isLastEdge ? new Thickness(7, -2, -7, -2) : new Thickness(-7, -2, -7, -2),
+            Background = Brush(0x00, 0x00, 0x00, 0x00),
+            IsHitTestVisible = true
+        };
+
+        grip.Children.Add(line);
+        Grid.SetColumn(grip, hostColumn);
+        _headerGrid.Children.Add(grip);
+
+        grip.PointerEntered += (_, _) =>
+        {
+            if (!_isResizingColumn)
+                line.Background = Brush(0xDD, 0xA6, 0xB4, 0xFF);
+        };
+        grip.PointerExited += (_, _) =>
+        {
+            if (!_isResizingColumn)
+                line.Background = Brush(0x88, 0x8D, 0x96, 0xA4);
+        };
+
+        grip.PointerPressed += (sender, e) =>
+        {
+            var g = (Grid)sender;
+            var isLast = g.HorizontalAlignment == HorizontalAlignment.Right;
+            var colIndex = isLast ? Grid.GetColumn(g) : Grid.GetColumn(g) - 1;
+
+            _isResizingColumn = true;
+            _resizingColumnIndex = colIndex;
+            _resizeStartX = e.GetCurrentPoint(_headerGrid).Position.X;
+            _resizeStartWidth = _columnWidths[colIndex];
+            line.Background = Brush(0xFF, 0xB8, 0xC4, 0xFF);
+            g.CapturePointer(e.Pointer);
+            e.Handled = true;
+        };
+
+        grip.PointerMoved += (sender, e) =>
+        {
+            if (!_isResizingColumn) return;
+            var g = (Grid)sender;
+            var isLast = g.HorizontalAlignment == HorizontalAlignment.Right;
+            var colIndex = isLast ? Grid.GetColumn(g) : Grid.GetColumn(g) - 1;
+            if (_resizingColumnIndex != colIndex) return;
+
+            var currentX = e.GetCurrentPoint(_headerGrid).Position.X;
+            var delta = currentX - _resizeStartX;
+            var min = colIndex < _minWidths.Length ? _minWidths[colIndex] : 50;
+            var newWidth = Math.Max(min, _resizeStartWidth + delta);
+            _columnWidths[colIndex] = newWidth;
+
+            if (colIndex < _headerColumns.Count)
+                _headerColumns[colIndex].Width = new GridLength(newWidth);
+
+            ApplyWidthsToVisibleRows();
+            e.Handled = true;
+        };
+
+        grip.PointerReleased += (sender, e) =>
+        {
+            _isResizingColumn = false;
+            _resizingColumnIndex = -1;
+            line.Background = Brush(0x88, 0x8D, 0x96, 0xA4);
+            ((UIElement)sender).ReleasePointerCapture(e.Pointer);
+            ListView.ItemTemplate = BuildRowTemplate();
+            SaveLayout();
+            e.Handled = true;
+        };
+    }
+
+    private void Header_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isResizingColumn) return;
+
+        var highlight = (Border)sender;
+        var key = _headerCells.FirstOrDefault(x => ReferenceEquals(x.Value, highlight)).Key;
+        if (string.IsNullOrEmpty(key)) return;
+
+        _pointerPressStartPos = e.GetCurrentPoint(_headerGrid).Position;
+        _draggingColumnKey = key;
+        _isDraggingColumn = false;
+    }
+
+    private void Header_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_draggingColumnKey) || _isResizingColumn) return;
+
+        var highlight = (Border)sender;
+        var currentPoint = e.GetCurrentPoint(_headerGrid);
+        var currentX = currentPoint.Position.X;
+
+        if (!_isDraggingColumn)
+        {
+            var deltaX = Math.Abs(currentPoint.Position.X - _pointerPressStartPos.X);
+            if (deltaX <= 8) return;
+
+            _isDraggingColumn = true;
+            highlight.CapturePointer(e.Pointer);
+            _dragTranslation.X = 0;
+            highlight.RenderTransform = _dragTranslation;
+            Canvas.SetZIndex(highlight, 99);
+            highlight.Background = Brush(0x80, 0x4A, 0x8D, 0xF7);
+            highlight.BorderBrush = Brush(0xFF, 0x4A, 0x8D, 0xF7);
+        }
+        else
+        {
+            _dragTranslation.X = currentX - _pointerPressStartPos.X;
+
+            var curIndex = _columnOrder.IndexOf(_draggingColumnKey);
+            if (curIndex < 0) return;
+
+            if (curIndex > 0)
+            {
+                var leftMidpoint = GetColumnLeft(curIndex - 1) + _columnWidths[curIndex - 1] / 2;
+                if (currentX < leftMidpoint)
+                    SwapColumns(curIndex, curIndex - 1);
+            }
+
+            if (curIndex < _columnOrder.Count - 1)
+            {
+                var rightMidpoint = GetColumnLeft(curIndex + 1) + _columnWidths[curIndex + 1] / 2;
+                if (currentX > rightMidpoint)
+                    SwapColumns(curIndex, curIndex + 1);
+            }
+
+            e.Handled = true;
+        }
+    }
+
+    private void Header_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_draggingColumnKey)) return;
+
+        var highlight = (Border)sender;
+        var clickedKey = _draggingColumnKey;
+        if (_isDraggingColumn)
+        {
+            highlight.ReleasePointerCapture(e.Pointer);
+            EndDrag(highlight);
+            ApplyOrderAndWidths(updateTemplate: true);
+            SaveLayout();
+            e.Handled = true;
+        }
+        else
+        {
+            _draggingColumnKey = null;
+            if (!_isResizingColumn && !string.IsNullOrEmpty(clickedKey))
+                ColumnSortRequested?.Invoke(clickedKey);
+        }
+    }
+
+    private void Header_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        EndDrag((Border)sender);
+        ApplyOrderAndWidths(updateTemplate: true);
+        SaveLayout();
+    }
+
+    private void EndDrag(Border highlight)
+    {
+        _isDraggingColumn = false;
+        _draggingColumnKey = null;
+        highlight.RenderTransform = null;
+        Canvas.SetZIndex(highlight, 0);
+        UpdateSortIndicators();
+    }
+
+    private void SwapColumns(int index1, int index2)
+    {
+        (_columnOrder[index1], _columnOrder[index2]) = (_columnOrder[index2], _columnOrder[index1]);
+        (_columnWidths[index1], _columnWidths[index2]) = (_columnWidths[index2], _columnWidths[index1]);
+        (_minWidths[index1], _minWidths[index2]) = (_minWidths[index2], _minWidths[index1]);
+
+        if (index2 > index1)
+            _pointerPressStartPos.X += _columnWidths[index1];
+        else
+            _pointerPressStartPos.X -= _columnWidths[index2];
+
+        ApplyOrderAndWidths(updateTemplate: false);
+    }
+
+    private double GetColumnLeft(int index)
+    {
+        double left = 0;
+        for (var i = 0; i < index && i < _columnWidths.Length; i++)
+            left += _columnWidths[i];
+        return left;
+    }
+
+    private void ApplyOrderAndWidths(bool updateTemplate)
+    {
+        for (var i = 0; i < _columnWidths.Length; i++)
+        {
+            if (i < _headerColumns.Count)
+                _headerColumns[i].Width = new GridLength(_columnWidths[i]);
+        }
+
+        _tableGrid.Width = TotalWidth;
+
+        for (var i = 0; i < _columnOrder.Count; i++)
+        {
+            if (_headerCells.TryGetValue(_columnOrder[i], out var cell))
+                Grid.SetColumn(cell, i);
+        }
+
+        if (updateTemplate)
+            ListView.ItemTemplate = BuildRowTemplate();
+
+        ApplyWidthsToVisibleRows();
+    }
+
+    private void ApplyWidthsToVisibleRows()
+    {
+        _tableGrid.Width = TotalWidth;
+
+        foreach (var item in ListView.Items)
+        {
+            if (ListView.ContainerFromItem(item) is not ListViewItem container) continue;
+            if (container.ContentTemplateRoot is not FrameworkElement root) continue;
+
+            var rowGrid = FindRowGrid(root);
+            if (rowGrid is null || rowGrid.ColumnDefinitions.Count < _columnWidths.Length) continue;
+
+            for (var i = 0; i < _columnWidths.Length; i++)
+                rowGrid.ColumnDefinitions[i].Width = new GridLength(_columnWidths[i]);
+
+            foreach (var child in rowGrid.Children)
+            {
+                if (child is not Border cellBorder || cellBorder.Tag is not string cellTag) continue;
+                var newIndex = _columnOrder.IndexOf(cellTag);
+                if (newIndex < 0) continue;
+
+                Grid.SetColumn(cellBorder, newIndex);
+                var isLast = newIndex == _columnOrder.Count - 1;
+                cellBorder.BorderThickness = isLast ? new Thickness(0) : new Thickness(0, 0, 1, 0);
+                cellBorder.BorderBrush = isLast
+                    ? Brush(0x00, 0x00, 0x00, 0x00)
+                    : Brush(0x1E, 0x2A, 0x2F, 0x36);
+            }
+        }
+    }
+
+    private DataTemplate BuildRowTemplate()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>");
+        if (_bindSearchHighlight)
+        {
+            sb.AppendLine(
+                "  <Border Background='{Binding SearchRowBackground}' BorderBrush='{Binding SearchRowBorderBrush}' " +
+                "BorderThickness='1' Padding='0' Margin='0'>");
+        }
+
+        sb.AppendLine($"    <Grid MinWidth='{TotalWidth:F0}' Padding='0' Margin='0' Background='Transparent'>");
+        sb.AppendLine("      <Grid.ColumnDefinitions>");
+        for (var i = 0; i < _columnOrder.Count; i++)
+            sb.AppendLine($"        <ColumnDefinition Width='{_columnWidths[i]:F0}'/>");
+        sb.AppendLine("      </Grid.ColumnDefinitions>");
+
+        for (var i = 0; i < _columnOrder.Count; i++)
+        {
+            var key = _columnOrder[i];
+            var def = GetDef(key);
+            var isLast = i == _columnOrder.Count - 1;
+            var thickness = isLast ? "0" : "0,0,1,0";
+            var borderBrush = isLast ? "#00000000" : "#1E2A2F36";
+            var weight = def.SemiBold ? "SemiBold" : "Normal";
+            var opacity = def.Opacity.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+            sb.AppendLine(
+                $"      <Border Grid.Column='{i}' Tag='{Escape(key)}' BorderBrush='{borderBrush}' BorderThickness='{thickness}' Padding='8,5' Margin='0'>");
+            sb.AppendLine(
+                $"        <TextBlock Text='{{Binding {Escape(def.BindingPath)}}}' FontSize='12' FontWeight='{weight}' Opacity='{opacity}' " +
+                $"TextTrimming='CharacterEllipsis' VerticalAlignment='Center' " +
+                $"ToolTipService.ToolTip='{{Binding {Escape(def.BindingPath)}}}'/>");
+            sb.AppendLine("      </Border>");
+        }
+
+        sb.AppendLine("    </Grid>");
+        if (_bindSearchHighlight)
+            sb.AppendLine("  </Border>");
+        sb.AppendLine("</DataTemplate>");
+        return (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(sb.ToString());
+    }
+
+    private ColumnDef GetDef(string key) =>
+        _columns.First(c => string.Equals(c.Key, key, StringComparison.Ordinal));
+
+    private void SaveLayout()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_layoutPath)!);
+            var items = new List<LayoutItem>();
+            for (var i = 0; i < _columnOrder.Count; i++)
+                items.Add(new LayoutItem { Key = _columnOrder[i], Width = _columnWidths[i] });
+
+            File.WriteAllText(
+                _layoutPath,
+                JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            // non-fatal
+        }
+    }
+
+    private void LoadLayoutOrDefault()
+    {
+        try
+        {
+            if (!File.Exists(_layoutPath)) return;
+            var items = JsonSerializer.Deserialize<List<LayoutItem>>(File.ReadAllText(_layoutPath));
+            if (items is null || items.Count != _columnOrder.Count) return;
+            if (!items.All(i => _columnOrder.Contains(i.Key))) return;
+
+            _columnOrder.Clear();
+            for (var i = 0; i < items.Count; i++)
+            {
+                _columnOrder.Add(items[i].Key);
+                _columnWidths[i] = Math.Max(GetDef(items[i].Key).MinWidth, items[i].Width);
+                _minWidths[i] = GetDef(items[i].Key).MinWidth;
+            }
+        }
+        catch
+        {
+            // fallback to defaults already set
+        }
+    }
+
+    private static Style BuildItemContainerStyle()
+    {
+        var style = new Style(typeof(ListViewItem));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(0x00, 0x00, 0x00, 0x00)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brush(0x00, 0x00, 0x00, 0x00)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0)));
+        style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        style.Setters.Add(new Setter(Control.MinHeightProperty, 0.0));
+        return style;
+    }
+
+    private static Grid? FindRowGrid(DependencyObject root)
+    {
+        if (root is Grid g && g.ColumnDefinitions.Count > 0)
+            return g;
+
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var found = FindRowGrid(VisualTreeHelper.GetChild(root, i));
+            if (found is not null) return found;
+        }
+
+        return null;
+    }
+
+    private static string Escape(string value) =>
+        value.Replace("'", "&apos;", StringComparison.Ordinal);
+
+    private static SolidColorBrush Brush(byte a, byte r, byte g, byte b) =>
+        new(Color.FromArgb(a, r, g, b));
+
+    public sealed record ColumnDef(
+        string Key,
+        string Header,
+        string BindingPath,
+        double DefaultWidth,
+        double MinWidth = 50,
+        double Opacity = 1.0,
+        bool SemiBold = false);
+
+    private sealed class LayoutItem
+    {
+        public string Key { get; set; } = "";
+        public double Width { get; set; }
+    }
+}

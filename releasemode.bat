@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-set WINUI_CSPROJ=NetworkScanner.WinUIPrototype\NetworkScanner.WinUIPrototype.csproj
+set WINUI_CSPROJ=NetworkScanner\NetworkScanner.csproj
 set OUTROOT=publish
 set REPO=micahp2/NetworkScanner
 
@@ -13,11 +13,11 @@ if not defined VERSION (
 )
 
 set WINUI_DIR=%OUTROOT%\winui-v%VERSION%
-set WINUI_ZIP=%OUTROOT%\NetworkScanner.WinUIPrototype-v%VERSION%-win-x64-standalone.zip
+set WINUI_ZIP=%OUTROOT%\NetworkScanner-v%VERSION%-win-x64-standalone.zip
 
 echo === Version: v%VERSION% ===
 
-powershell -NoProfile -Command "Get-Process NetworkScanner.WinUIPrototype -ErrorAction SilentlyContinue | Stop-Process -Force"
+powershell -NoProfile -Command "Get-Process NetworkScanner -ErrorAction SilentlyContinue | Stop-Process -Force"
 
 rem PublishSingleFile is sensitive to stale obj/bin state left behind by a
 rem prior plain "dotnet build" or a differently-configured publish - the
@@ -28,8 +28,8 @@ rem it starts from a truly clean intermediate state.
 
 echo === Building WinUI self-contained single-file ===
 if exist "%WINUI_DIR%" rmdir /s /q "%WINUI_DIR%"
-if exist "NetworkScanner.WinUIPrototype\bin" rmdir /s /q "NetworkScanner.WinUIPrototype\bin"
-if exist "NetworkScanner.WinUIPrototype\obj" rmdir /s /q "NetworkScanner.WinUIPrototype\obj"
+if exist "NetworkScanner\bin" rmdir /s /q "NetworkScanner\bin"
+if exist "NetworkScanner\obj" rmdir /s /q "NetworkScanner\obj"
 
 dotnet publish %WINUI_CSPROJ% -c Release -r win-x64 ^
   /p:SelfContained=true ^
@@ -50,7 +50,7 @@ if not "%WINUI_FILE_COUNT%"=="1" (
   echo [ERROR] WinUI single-file publish produced %WINUI_FILE_COUNT% files instead of 1.
   exit /b 1
 )
-powershell -NoProfile -Command "$p = Start-Process -FilePath '%WINUI_DIR%\NetworkScanner.WinUIPrototype.exe' -PassThru; Start-Sleep -Seconds 3; if ($p.HasExited) { Write-Host \"[ERROR] WinUI build exited immediately (code $($p.ExitCode))\"; exit 1 } else { Stop-Process -Id $p.Id -Force; exit 0 }"
+powershell -NoProfile -Command "$p = Start-Process -FilePath '%WINUI_DIR%\NetworkScanner.exe' -PassThru; Start-Sleep -Seconds 3; if ($p.HasExited) { Write-Host \"[ERROR] WinUI build exited immediately (code $($p.ExitCode))\"; exit 1 } else { Stop-Process -Id $p.Id -Force; exit 0 }"
 if errorlevel 1 exit /b 1
 
 echo === Zipping output folder ===

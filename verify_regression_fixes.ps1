@@ -10,8 +10,8 @@ Write-Host "[info] RepoRoot: $(Get-Location)"
 $checks = @(
   @{ Name = "ScanResult has FirstSeen"; Path = "models/ScanResult.cs"; Pattern = "FirstSeen" },
   @{ Name = "ScanResult has LastSeen"; Path = "models/ScanResult.cs"; Pattern = "LastSeen" },
-  @{ Name = "ScannerViewModel sets FirstSeen"; Path = "NetworkScanner.WinUIPrototype/ViewModels/ScannerViewModel.cs"; Pattern = "FirstSeen\s*\?\?=\s*now" },
-  @{ Name = "ScannerViewModel sets LastSeen"; Path = "NetworkScanner.WinUIPrototype/ViewModels/ScannerViewModel.cs"; Pattern = "LastSeen\s*=\s*now" },
+  @{ Name = "ScannerViewModel sets FirstSeen"; Path = "NetworkScanner/ViewModels/ScannerViewModel.cs"; Pattern = "FirstSeen\s*\?\?=\s*now" },
+  @{ Name = "ScannerViewModel sets LastSeen"; Path = "NetworkScanner/ViewModels/ScannerViewModel.cs"; Pattern = "LastSeen\s*=\s*now" },
   @{ Name = "BuildCandidateList exists"; Path = "services/NetworkScannerService.cs"; Pattern = "BuildCandidateList\(" },
   @{ Name = "DB upsert exists"; Path = "services/DatabaseService.cs"; Pattern = "UpsertDeviceAsync\(" },
   @{ Name = "DB MAC normalization"; Path = "services/DatabaseService.cs"; Pattern = "Replace\(':', '-'\)" },

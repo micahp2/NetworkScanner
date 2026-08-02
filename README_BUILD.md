@@ -2,7 +2,7 @@
 
 This repo ships a single app:
 
-- **WinUI 3:** `NetworkScanner.WinUIPrototype/NetworkScanner.WinUIPrototype.csproj`
+- **WinUI 3:** `NetworkScanner/NetworkScanner.csproj`
 
 (The legacy WPF app was retired — WinUI has feature parity or better and the same OS-compatibility floor, so there's no reason to maintain two UI stacks.)
 

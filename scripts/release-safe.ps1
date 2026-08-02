@@ -31,7 +31,7 @@ try {
   & dotnet --version
 
   Step "Build WinUI"
-  $winuiProj = Join-Path $repo 'NetworkScanner.WinUIPrototype\NetworkScanner.WinUIPrototype.csproj'
+  $winuiProj = Join-Path $repo 'NetworkScanner\NetworkScanner.csproj'
   if ($NoRestore) { & dotnet build $winuiProj --no-restore } else { & dotnet build $winuiProj }
   $winuiCode = [int]$LASTEXITCODE
   if ($winuiCode -ne 0) {

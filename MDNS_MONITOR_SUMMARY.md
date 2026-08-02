@@ -20,7 +20,7 @@ Asynchronous discovery monitors for local mDNS and SSDP traffic, with Matter / B
 - Shared enriched event args (`Protocol`, `ServiceLabel(s)`, `QueryName`, `Detail`)
 - Thread-safe queues / dictionaries; graceful cancel/dispose
 
-### 2. WinUI Discovery UI (`NetworkScanner.WinUIPrototype/Pages/MDnsPage.cs`)
+### 2. WinUI Discovery UI (`NetworkScanner/Pages/MDnsPage.cs`)
 
 - Nav item **Discovery** (cached page keeps monitor alive when switching views)
 - Packet + storm tables with resizable/reorderable/sortable columns
