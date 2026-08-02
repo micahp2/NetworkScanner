@@ -491,10 +491,28 @@ public class NetworkScannerService
             if (opts.LookupMAC && macs.TryGetValue(ip, out var mac)) res.MACAddress = mac;
             res.OpenPorts = openPorts.OrderBy(p => p).ToList();
 
+            if (opts.ResolveDNS)
+                res.Hostname = await ResolveHostnameAsync(ip, token);
+
             HostFound?.Invoke(this, res);
         });
 
         await Task.WhenAll(tasks);
+    }
+
+    private static async Task<string?> ResolveHostnameAsync(string ip, CancellationToken token)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            cts.CancelAfter(1500);
+            var entry = await Dns.GetHostEntryAsync(ip, cts.Token);
+            return entry.HostName;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public Task<bool> PingHostPublicAsync(string ip, int timeoutMs = 3000, CancellationToken token = default)
