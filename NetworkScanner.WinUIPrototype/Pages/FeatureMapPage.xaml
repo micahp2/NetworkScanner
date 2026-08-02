@@ -19,7 +19,7 @@
                 <Run Text="A complete mapping document is included at docs/WINUI_PROTOTYPE_FEATURE_MAP.md." />
             </Paragraph>
             <Paragraph>
-                <Run Text="This page is a quick in-app reference for developers reviewing parity between the existing WPF app and the new WinUI 3 prototype." />
+                <Run Text="This page is a quick in-app reference for developers reviewing this app's feature set." />
             </Paragraph>
             <Paragraph>
                 <Run Text="Scanner page: toolbar, find panel, result grid, column picker, context action mocks, status footer." />

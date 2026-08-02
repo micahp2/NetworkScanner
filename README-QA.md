@@ -56,8 +56,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run_regression.ps1
 ```
 
 2. Bump version strings:
-   - `MainWindow.xaml` (`VersionText`)
-   - `NetworkScanner.csproj` (`Version`, `FileVersion`, `AssemblyVersion`)
+   - `NetworkScanner.WinUIPrototype\NetworkScanner.WinUIPrototype.csproj` (`Version`, `FileVersion`, `AssemblyVersion`)
 
 Current version after this checkpoint: **v1.0.1**
 

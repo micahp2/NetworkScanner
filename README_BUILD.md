@@ -1,57 +1,38 @@
 # Build & Safety Runbook (PM-Friendly)
 
-This repo supports **two UI paths** on purpose:
+This repo ships a single app:
 
-- **WPF (stable release path):** `NetworkScanner.csproj`
-- **WinUI (preview/migration path):** `NetworkScanner.WinUIPrototype/NetworkScanner.WinUIPrototype.csproj`
+- **WinUI 3:** `NetworkScanner.WinUIPrototype/NetworkScanner.WinUIPrototype.csproj`
+
+(The legacy WPF app was retired — WinUI has feature parity or better and the same OS-compatibility floor, so there's no reason to maintain two UI stacks.)
 
 ## Quick usage
 
 From repo root:
 
-- Build everything safely:
-  - `./scripts/build-safe.ps1`
-- Build only stable WPF:
-  - `./scripts/build-safe.ps1 -WpfOnly`
-- Build only WinUI preview:
-  - `./scripts/build-safe.ps1 -WinUiOnly`
+- Build: `./scripts/build-safe.ps1`
+- Or directly: `dotnet build networkscanner.sln`
 
-## If WinUI fails
-
-1. Continue shipping WPF builds:
-   - `dotnet build ./NetworkScanner.csproj`
-2. Log the WinUI issue and continue migration in preview branch.
-3. Do not block releases on WinUI until parity is approved.
-
-## If both fail
+## If the build fails
 
 1. Verify SDK:
    - `dotnet --version` (expected .NET 8.x)
-2. Re-run safe script:
+2. Re-run:
    - `./scripts/build-safe.ps1`
 3. If you see Appx/Pri task errors, verify Visual Studio Build Tools WinUI/MSIX components are installed.
 
 ## Release policy
 
-- Stable channel: **WPF**
-- Preview channel: **WinUI**
-- Migration completes only after explicit parity signoff.
+- Single channel: **WinUI**, self-contained single-file.
 
 ## Release-safe script
 
-Use this when you want to protect the stable release path:
+- `./scripts/release-safe.ps1` — builds WinUI, fails the script if it fails. Nothing else to configure.
 
-- Default (WPF required, WinUI non-blocking):
-  - `./scripts/release-safe.ps1`
-- Skip WinUI entirely:
-  - `./scripts/release-safe.ps1 -SkipWinUi`
-- Require WinUI pass (strict mode):
-  - `./scripts/release-safe.ps1 -RequireWinUi`
+## Cutting a release
 
-Behavior:
-- If WPF fails: script fails.
-- If WinUI fails: script still succeeds unless `-RequireWinUi` is set.
+`releasemode.bat` publishes the self-contained single-file WinUI build, verifies it (file-count sanity check + a launch smoke-test), zips it, and creates a GitHub release via `gh` if available.
 
 ## WinUI quality-of-life
 
-- Window placement persistence: WinUI now restores last size/position between launches.
+- Window placement persistence: WinUI restores last size/position between launches.

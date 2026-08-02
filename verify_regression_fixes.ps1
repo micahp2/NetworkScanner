@@ -13,11 +13,6 @@ $checks = @(
   @{ Name = "ScannerViewModel sets FirstSeen"; Path = "NetworkScanner.WinUIPrototype/ViewModels/ScannerViewModel.cs"; Pattern = "FirstSeen\s*\?\?=\s*now" },
   @{ Name = "ScannerViewModel sets LastSeen"; Path = "NetworkScanner.WinUIPrototype/ViewModels/ScannerViewModel.cs"; Pattern = "LastSeen\s*=\s*now" },
   @{ Name = "BuildCandidateList exists"; Path = "services/NetworkScannerService.cs"; Pattern = "BuildCandidateList\(" },
-  @{ Name = "MainWindow AddResultToGrid exists"; Path = "MainWindow.xaml.cs"; Pattern = "AddResultToGrid\(" },
-  @{ Name = "MainWindow updates LastSeen"; Path = "MainWindow.xaml.cs"; Pattern = "LastSeen\s*=\s*now" },
-  @{ Name = "MainWindow preserves FirstSeen"; Path = "MainWindow.xaml.cs"; Pattern = "FirstSeen\s*\?\?=" },
-  @{ Name = "MainWindow persists device"; Path = "MainWindow.xaml.cs"; Pattern = "UpsertDeviceAsync\(" },
-  @{ Name = "Ports default only when blank"; Path = "MainWindow.xaml.cs"; Pattern = "IsNullOrWhiteSpace\(PortsText\.Text\)" },
   @{ Name = "DB upsert exists"; Path = "services/DatabaseService.cs"; Pattern = "UpsertDeviceAsync\(" },
   @{ Name = "DB MAC normalization"; Path = "services/DatabaseService.cs"; Pattern = "Replace\(':', '-'\)" },
   @{ Name = "DB conflict update on MAC"; Path = "services/DatabaseService.cs"; Pattern = "ON CONFLICT\(MacAddress\)" },
@@ -43,7 +38,7 @@ foreach ($c in $checks) {
 
 Write-Host ""
 Write-Host "[info] Running dotnet build..."
-$buildOutput = dotnet build
+$buildOutput = dotnet build networkscanner.sln
 $buildOk = $LASTEXITCODE -eq 0
 if ($buildOk) { Write-Host "[PASS] dotnet build" } else { Write-Host "[FAIL] dotnet build" }
 

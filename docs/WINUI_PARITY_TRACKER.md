@@ -1,5 +1,7 @@
 # WinUI Feature Parity Tracker
 
+> **Archived** — WPF was retired; WinUI is now the only app. Kept as historical record of the parity work that justified the migration.
+
 ## Current status
 
 - P0 Scan start/stop/cancel: ✅ Functionally achieved

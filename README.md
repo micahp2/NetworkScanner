@@ -11,7 +11,7 @@ NetworkScanner is a "vibe-coded" utility designed for sysadmins, developers, and
 - Zero Installation: Portable single-binary execution. Just point and shoot.
 
 ## 🛠 Usage
-- Download the latest NetworkScanner.exe from the Releases page.
+- Download the latest `NetworkScanner.WinUIPrototype.exe` from the Releases page.
 - Run the executable.
 - Enter your target IP range or scan your local subnet.
 
@@ -98,50 +98,32 @@ When Tailscale (or similar VPN software) is running, it registers a virtual TAP 
 ## Building
 
 **Requirements:**
-- Windows 10 or 11
+- Windows 10 (1809+) or 11
 - .NET 8.0 SDK or later
 
 ```bash
 git clone https://github.com/micahp2/NetworkScanner
 cd NetworkScanner
-dotnet build
-dotnet run
+dotnet build networkscanner.sln
+dotnet run --project NetworkScanner.WinUIPrototype/NetworkScanner.WinUIPrototype.csproj
 ```
 
-Or open `NetworkScanner.sln` in Visual Studio 2022+.
+Or open `networkscanner.sln` in Visual Studio 2022+.
 
-**Release build:**
-```bash
-dotnet publish -c Release -r win-x64 --self-contained false
-```
-
----
-
-### WinUI 3 prototype (local compatibility mode)
-
-The repository includes `NetworkScanner.WinUIPrototype`, a WinUI 3 prototype project.
-
-On some environments, runtime XAML parsing may fail even when the project compiles. For local stability on this machine, the prototype shell/pages are built in code-behind and published self-contained.
-
+**Release build (self-contained, single-file):**
 ```powershell
-$repo = "C:\Users\mstro\OneDrive\Documents\GitHub\NetworkScanner"
-$proj = "$repo\NetworkScanner.WinUIPrototype\NetworkScanner.WinUIPrototype.csproj"
-$out  = "C:\Temp\NetworkScannerWinUI"
-
-Get-Process NetworkScanner.WinUIPrototype -ErrorAction SilentlyContinue | Stop-Process -Force
-
-dotnet publish $proj -c Release -r win-x64 `
+dotnet publish NetworkScanner.WinUIPrototype/NetworkScanner.WinUIPrototype.csproj -c Release -r win-x64 `
   /p:SelfContained=true `
   /p:WindowsAppSDKSelfContained=true `
   /p:WindowsPackageType=None `
-  -o $out
-
-& "$out\NetworkScanner.WinUIPrototype.exe"
+  /p:PublishSingleFile=true `
+  /p:IncludeAllContentForSelfExtract=true `
+  /p:IncludeNativeLibrariesForSelfExtract=true `
+  /p:EnableCompressionInSingleFile=true `
+  -o publish\winui
 ```
 
-See also:
-- `docs/WINUI_PROTOTYPE_LOCAL_STABILITY_NOTES.md`
-- `docs/WINUI_PROTOTYPE_UI_HANDOFF.md`
+Or just run `releasemode.bat` from the repo root, which does the above plus zips the result. See also `docs/WINUI_PROTOTYPE_LOCAL_STABILITY_NOTES.md` and `docs/WINUI_PROTOTYPE_UI_HANDOFF.md`.
 
 ## Architecture
 
@@ -155,11 +137,14 @@ NetworkScanner/
 │   │                          #   SendARP, GetExtendedTcpTable/UdpTable,
 │   │                          #   DWM, winmm (sounds)
 │   └── NetworkScannerService.cs  # 6-phase scan engine
-├── App.xaml / App.xaml.cs    # Theme (dark/light), DWM title bar, sounds
-├── MainWindow.xaml            # UI layout, column definitions
-└── MainWindow.xaml.cs         # All UI logic: scan, search, sort,
-                               #   context menu, highlight text block
+├── Core/                      # Shared helpers: mDNS/SSDP monitors, device identity
+└── NetworkScanner.WinUIPrototype/
+    ├── Pages/                 # Scanner, Details, Discovery (mDNS/SSDP), Settings, About
+    ├── ViewModels/            # Per-page view models
+    └── App.xaml / App.xaml.cs # App startup, theme
 ```
+
+`models/`, `services/`, and `Core/` are UI-agnostic and shared by both the app and `NetworkScanner.Tests` via source links in their respective `.csproj` files.
 
 ### Scan phases
 

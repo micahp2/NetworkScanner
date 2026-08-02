@@ -1,5 +1,7 @@
 # WinUI 3 Prototype UI Handoff (Current State)
 
+> **Note:** WPF was retired — WinUI is now the only app in this repo. References below to "the WPF app" are historical context from when this doc was written during the migration.
+
 ## Purpose
 This document explains the **current WinUI 3 prototype UI** in `NetworkScanner.WinUIPrototype`, how it is wired, how to run/integrate it, and what remains before this can be promoted toward production.
 
@@ -125,7 +127,7 @@ Current implementation prioritizes **runtime stability on this dev environment**
 ## 7) Remaining Work Before Production Candidate
 
 ## A) Functional parity / behavior hardening
-- [ ] Verify all original WPF features have production-grade WinUI equivalents (not mock).
+- [ ] Verify all original (retired WPF) features have production-grade WinUI equivalents (not mock).
 - [ ] Replace mock scan/host events with real scanner service wiring.
 - [ ] Persist user settings (scope, columns, sort prefs, theme choices).
 - [ ] Add robust error surfaces and retries.

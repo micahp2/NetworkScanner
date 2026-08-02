@@ -48,7 +48,7 @@
                 <StackPanel Padding="0,8,0,0" Spacing="8">
                     <CheckBox Content="Play scan complete sound" IsChecked="True" />
                     <CheckBox Content="Play scan stopped sound" IsChecked="True" />
-                    <TextBlock Text="(Mock controls; mirrors existing WPF behavior in App.xaml.cs)" Opacity="0.7" />
+                    <TextBlock Text="(Mock controls; not yet wired to real sound playback)" Opacity="0.7" />
                 </StackPanel>
             </Expander>
 

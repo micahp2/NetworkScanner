@@ -1,5 +1,7 @@
 # WinUI 3 Prototype Feature Map
 
+> **Archived** — WPF was retired; WinUI is now the only app. Kept as historical record of the parity work that justified the migration.
+
 This document maps existing **WPF NetworkScanner** capabilities to the new **WinUI 3 prototype**.
 
 > Scope: UI/UX parity and mock interactions only. No real network scanning, ARP/NDP, DNS, OUI lookup, DB persistence, or CSV file IO is performed by the prototype.

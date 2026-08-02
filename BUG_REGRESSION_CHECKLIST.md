@@ -50,6 +50,6 @@ Expected:
 ## Release Gate (do not skip)
 - [ ] Run `run_regression.ps1` and confirm PASS
 - [ ] Confirm no mojibake/encoding corruption in edited files
-- [ ] Bump version in `MainWindow.xaml` and `NetworkScanner.csproj`
+- [ ] Bump version in `NetworkScanner.WinUIPrototype\NetworkScanner.WinUIPrototype.csproj`
 - [ ] Build Release successfully
 

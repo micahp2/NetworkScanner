@@ -21,8 +21,6 @@ In the WinUI app, open **Discovery** in the left nav:
 - Top-bar search with highlight + Find next/prev
 - Click headers to sort; drag edges to resize; drag headers to reorder (layouts persisted)
 
-WPF still exposes the older single-protocol mDNS monitor window.
-
 ## Features
 
 - ✅ **Asynchronous Packet Listening**: Non-blocking UDP sockets

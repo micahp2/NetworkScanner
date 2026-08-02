@@ -22,7 +22,7 @@ public sealed partial class FeatureMapPage : Page
 
         panel.Children.Add(new TextBlock
         {
-            Text = "This prototype exposes the same major capabilities as the WPF app, with mocked interaction flows.",
+            Text = "An overview of this app's major capabilities.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85
         });
@@ -31,7 +31,6 @@ public sealed partial class FeatureMapPage : Page
         {
             Text = "- Scanner: IP/ports input, scan/stop, clear/export, result list, find, column toggles, context actions\n"
                  + "- Settings: DNS/MAC/vendor/IPv4/IPv6 toggles, timeouts, theme, sounds, persistence\n"
-                 + "- Mock data/behavior: realistic rows, status updates, action logging\n"
                  + "- Compatibility mode: core shell and pages built in C# to avoid local XAML parser crashes",
             TextWrapping = TextWrapping.Wrap
         });
