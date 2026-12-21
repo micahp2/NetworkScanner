@@ -16,7 +16,7 @@ From repo root:
 ## If the build fails
 
 1. Verify SDK:
-   - `dotnet --version` (expected .NET 8.x)
+   - `dotnet --version` (expected .NET 10.x)
 2. Re-run:
    - `./scripts/build-safe.ps1`
 3. If you see Appx/Pri task errors, verify Visual Studio Build Tools WinUI/MSIX components are installed.

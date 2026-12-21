@@ -42,7 +42,13 @@ public partial class App : Application
             WriteCrashLog("OnLaunched.Start", new Exception("Launching app"));
 
             var navDiag = Environment.GetEnvironmentVariable("NS_NAV_DIAG");
-            if (string.Equals(navDiag, "1", StringComparison.OrdinalIgnoreCase))
+            if (Environment.GetEnvironmentVariable("NS_XAML_PROBE") == "1")
+            {
+                WriteCrashLog("OnLaunched.XamlProbeStart", new Exception("Loading XamlProbeWindow"));
+                _window = new XamlProbeWindow();
+                WriteCrashLog("OnLaunched.XamlProbeCreated", new Exception("XamlProbeWindow created"));
+            }
+            else if (string.Equals(navDiag, "1", StringComparison.OrdinalIgnoreCase))
             {
                 _window = new NavDiagWindow();
                 WriteCrashLog("OnLaunched.NavDiagWindowCreated", new Exception("NavDiagWindow created"));

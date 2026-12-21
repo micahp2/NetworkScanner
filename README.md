@@ -99,7 +99,7 @@ When Tailscale (or similar VPN software) is running, it registers a virtual TAP 
 
 **Requirements:**
 - Windows 10 (1809+) or 11
-- .NET 8.0 SDK or later
+- .NET 10 SDK or later
 
 ```bash
 git clone https://github.com/micahp2/NetworkScanner

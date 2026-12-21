@@ -1,0 +1,42 @@
+<Window
+    x:Class="NetworkScanner.XamlProbeWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Loads the controls the upgrade plan depends on from markup. Run with NS_XAML_PROBE=1. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar x:Name="ProbeTitleBar" Title="XAML probe">
+            <TitleBar.Content>
+                <AutoSuggestBox Width="360" PlaceholderText="Search" QueryIcon="Find" />
+            </TitleBar.Content>
+        </TitleBar>
+
+        <NavigationView Grid.Row="1" IsBackButtonVisible="Collapsed">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Live Scan" Icon="Find" IsSelected="True" />
+                <NavigationViewItem Content="Discovery" Icon="Map" />
+            </NavigationView.MenuItems>
+
+            <ScrollViewer>
+                <StackPanel Padding="16" Spacing="12">
+                    <ToggleSwitch Header="ToggleSwitch" />
+                    <NumberBox Header="NumberBox" Value="500" SpinButtonPlacementMode="Inline" />
+                    <RadioButtons Header="RadioButtons" SelectedIndex="0">
+                        <x:String>System</x:String>
+                        <x:String>Light</x:String>
+                        <x:String>Dark</x:String>
+                    </RadioButtons>
+                    <Expander Header="Expander" IsExpanded="True">
+                        <CheckBox Content="CheckBox" />
+                    </Expander>
+                    <InfoBar IsOpen="True" IsClosable="False" Message="If you can read this, XAML loaded." />
+                </StackPanel>
+            </ScrollViewer>
+        </NavigationView>
+    </Grid>
+</Window>
