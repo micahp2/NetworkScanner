@@ -34,6 +34,9 @@ public sealed partial class ScannerPage : Page
     private TextBlock _scopeSummary = null!;
     private Grid _tableGrid = null!;
     private Grid _headerGrid = null!;
+    private double _viewportWidth;
+    private int _dropIndex = -1;
+    private Border? _dropMarker;
     private ScrollViewer _tableScrollViewer = null!;
     private Border _tableCard = null!;
     private ScrollViewer? _verticalScrollViewer;
@@ -454,7 +457,9 @@ public sealed partial class ScannerPage : Page
         _tableGrid = new Grid();
         _tableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _tableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        _tableGrid.Width = _columnWidths.Sum() + 12;
+        // Left aligned: a centered table moves under the pointer while a column is resized.
+        _tableGrid.HorizontalAlignment = HorizontalAlignment.Left;
+        ApplyTableWidth();
 
         var headerBorder = new Border
         {
@@ -530,6 +535,8 @@ public sealed partial class ScannerPage : Page
         _tableScrollViewer.Content = _tableGrid;
         _tableScrollViewer.SizeChanged += (s, e) =>
         {
+            _viewportWidth = e.NewSize.Width;
+            ApplyTableWidth();
             _tableGrid.MinHeight = _tableScrollViewer.ActualHeight;
         };
         _tableCard.Child = _tableScrollViewer;
@@ -1159,7 +1166,7 @@ public sealed partial class ScannerPage : Page
             IsHitTestVisible = false
         };
 
-        var grip = new Grid
+        var grip = new ResizeGrip
         {
             Width = 14,
             VerticalAlignment = VerticalAlignment.Stretch,
@@ -1187,7 +1194,7 @@ public sealed partial class ScannerPage : Page
 
         grip.PointerPressed += (sender, e) =>
         {
-            var g = (Grid)sender;
+            var g = (ResizeGrip)sender;
             var isLast = g.HorizontalAlignment == HorizontalAlignment.Right;
             var colIndex = isLast ? Grid.GetColumn(g) : Grid.GetColumn(g) - 1;
 
@@ -1203,7 +1210,7 @@ public sealed partial class ScannerPage : Page
         grip.PointerMoved += (sender, e) =>
         {
             if (!_isResizingColumn) return;
-            var g = (Grid)sender;
+            var g = (ResizeGrip)sender;
             var isLast = g.HorizontalAlignment == HorizontalAlignment.Right;
             var colIndex = isLast ? Grid.GetColumn(g) : Grid.GetColumn(g) - 1;
             if (_resizingColumnIndex != colIndex) return;
@@ -1220,35 +1227,42 @@ public sealed partial class ScannerPage : Page
             e.Handled = true;
         };
 
-        grip.PointerReleased += (sender, e) =>
+        void EndResize()
         {
+            if (!_isResizingColumn) return;
             _isResizingColumn = false;
             _resizingColumnIndex = -1;
             line.Background = Brush(0x88, 0x8D, 0x96, 0xA4);
-            ((UIElement)sender).ReleasePointerCapture(e.Pointer);
-            
+
             if (_resultsList is not null)
             {
                 _resultsList.ItemTemplate = BuildTableRowTemplate();
             }
 
             SaveColumnLayout();
+        }
 
+        grip.PointerReleased += (sender, e) =>
+        {
+            EndResize();
+            ((UIElement)sender).ReleasePointerCapture(e.Pointer);
             e.Handled = true;
         };
+        grip.PointerCaptureLost += (_, _) => EndResize();
     }
 
-
-
-
-
-
-    private void ApplyColumnWidthsToVisibleRows()
+    // Fill the view when the columns are narrower than it, scroll when they are wider.
+    private void ApplyTableWidth()
     {
         if (_tableGrid is not null)
         {
-            _tableGrid.Width = _columnWidths.Sum() + 12;
+            _tableGrid.Width = Math.Max(_columnWidths.Sum() + 12, _viewportWidth);
         }
+    }
+
+    private void ApplyColumnWidthsToVisibleRows()
+    {
+        ApplyTableWidth();
 
         if (_resultsList is null) return;
 
@@ -1333,28 +1347,13 @@ public sealed partial class ScannerPage : Page
         {
             _dragTranslation.X = currentX - _pointerPressStartPos.X;
 
-            var curIndex = _columnOrder.IndexOf(_draggingColumnKey);
-            if (curIndex >= 0)
+            var from = _columnOrder.IndexOf(_draggingColumnKey);
+            if (from >= 0)
             {
-                // Left check
-                if (curIndex > 0)
-                {
-                    var leftMidpoint = GetColumnLeft(curIndex - 1) + _columnWidths[curIndex - 1] / 2;
-                    if (currentX < leftMidpoint)
-                    {
-                        SwapColumns(curIndex, curIndex - 1);
-                    }
-                }
-                // Right check
-                if (curIndex < _columnOrder.Count - 1)
-                {
-                    var rightMidpoint = GetColumnLeft(curIndex + 1) + _columnWidths[curIndex + 1] / 2;
-                    if (currentX > rightMidpoint)
-                    {
-                        SwapColumns(curIndex, curIndex + 1);
-                    }
-                }
+                _dropIndex = ColumnDrop.TargetIndex(_columnWidths, from, currentX);
+                ShowDropMarker(from, _dropIndex);
             }
+
             e.Handled = true;
         }
     }
@@ -1366,18 +1365,19 @@ public sealed partial class ScannerPage : Page
         var highlight = (Border)sender;
         if (_isDraggingColumn)
         {
+            var from = _columnOrder.IndexOf(_draggingColumnKey);
+            var to = _dropIndex;
+            EndDrag(highlight);
             highlight.ReleasePointerCapture(e.Pointer);
-            _isDraggingColumn = false;
-            _draggingColumnKey = null;
-            
-            // Clear transform and restore normal Z-Index
-            highlight.RenderTransform = null;
-            Canvas.SetZIndex(highlight, 0);
 
-            // Apply layout, rebuild template, and save configuration
-            ApplyColumnOrderAndWidths(updateTemplate: true);
+            if (from >= 0 && to >= 0 && from != to)
+            {
+                MoveColumn(from, to);
+                ApplyColumnOrderAndWidths(updateTemplate: true);
+                SaveColumnLayout();
+            }
+
             UpdateSortHeaderIndicators();
-            SaveColumnLayout();
 
             e.Handled = true;
         }
@@ -1389,51 +1389,53 @@ public sealed partial class ScannerPage : Page
 
     private void Header_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
-        var highlight = (Border)sender;
+        EndDrag((Border)sender);
+        UpdateSortHeaderIndicators();
+    }
+
+    private void EndDrag(Border highlight)
+    {
         _isDraggingColumn = false;
         _draggingColumnKey = null;
-        
+        _dropIndex = -1;
+        if (_dropMarker is not null)
+            _dropMarker.Visibility = Visibility.Collapsed;
         highlight.RenderTransform = null;
         Canvas.SetZIndex(highlight, 0);
-
-        ApplyColumnOrderAndWidths(updateTemplate: true);
-        UpdateSortHeaderIndicators();
-        SaveColumnLayout();
     }
 
-    private void SwapColumns(int index1, int index2)
+    private void MoveColumn(int from, int to)
     {
-        var tempKey = _columnOrder[index1];
-        _columnOrder[index1] = _columnOrder[index2];
-        _columnOrder[index2] = tempKey;
+        var key = _columnOrder[from];
+        _columnOrder.RemoveAt(from);
+        _columnOrder.Insert(to, key);
 
-        var tempWidth = _columnWidths[index1];
-        _columnWidths[index1] = _columnWidths[index2];
-        _columnWidths[index2] = tempWidth;
-
-        // Shift drag pointer origin to align visual translation seamlessly
-        if (index2 > index1)
-        {
-            _pointerPressStartPos.X += _columnWidths[index1];
-        }
-        else
-        {
-            _pointerPressStartPos.X -= _columnWidths[index2];
-        }
-
-        // Apply new order to the grid and visible items (don't update template during drag)
-        ApplyColumnOrderAndWidths(updateTemplate: false);
-        UpdateSortHeaderIndicators();
+        var widths = _columnWidths.ToList();
+        widths.RemoveAt(from);
+        widths.Insert(to, _columnWidths[from]);
+        widths.CopyTo(_columnWidths);
     }
 
-    private double GetColumnLeft(int index)
+    private void ShowDropMarker(int from, int to)
     {
-        double left = 0;
-        for (int i = 0; i < index && i < _columnWidths.Length; i++)
+        if (_dropMarker is null)
         {
-            left += _columnWidths[i];
+            _dropMarker = new Border
+            {
+                Width = 3,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = Brush(0xFF, 0x4A, 0x8D, 0xF7),
+                IsHitTestVisible = false
+            };
+            Grid.SetColumnSpan(_dropMarker, _columnOrder.Count);
+            _headerGrid.Children.Add(_dropMarker);
         }
-        return left;
+
+        // Edge of the target slot, counted with the dragged column still in place.
+        var slot = to > from ? to + 1 : to;
+        var x = _columnWidths.Take(slot).Sum();
+        _dropMarker.Margin = new Thickness(Math.Max(0, x - 2), 0, 0, 0);
+        _dropMarker.Visibility = from == to ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ApplyColumnOrderAndWidths(bool updateTemplate = false)
@@ -1448,10 +1450,7 @@ public sealed partial class ScannerPage : Page
         }
 
         // 2. Update table grid width
-        if (_tableGrid is not null)
-        {
-            _tableGrid.Width = _columnWidths.Sum() + 12;
-        }
+        ApplyTableWidth();
 
         // 3. Update header highlight positions (Grid.SetColumn)
         for (var i = 0; i < _columnOrder.Count; i++)

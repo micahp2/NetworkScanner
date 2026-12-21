@@ -261,7 +261,7 @@ public sealed class ResizableColumnTable
             IsHitTestVisible = false
         };
 
-        var grip = new Grid
+        var grip = new ResizeGrip
         {
             Width = 14,
             VerticalAlignment = VerticalAlignment.Stretch,
@@ -288,7 +288,7 @@ public sealed class ResizableColumnTable
 
         grip.PointerPressed += (sender, e) =>
         {
-            var g = (Grid)sender;
+            var g = (ResizeGrip)sender;
             var isLast = g.HorizontalAlignment == HorizontalAlignment.Right;
             var colIndex = isLast ? Grid.GetColumn(g) : Grid.GetColumn(g) - 1;
 
@@ -304,7 +304,7 @@ public sealed class ResizableColumnTable
         grip.PointerMoved += (sender, e) =>
         {
             if (!_isResizingColumn) return;
-            var g = (Grid)sender;
+            var g = (ResizeGrip)sender;
             var isLast = g.HorizontalAlignment == HorizontalAlignment.Right;
             var colIndex = isLast ? Grid.GetColumn(g) : Grid.GetColumn(g) - 1;
             if (_resizingColumnIndex != colIndex) return;
