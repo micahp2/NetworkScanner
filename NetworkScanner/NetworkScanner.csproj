@@ -34,7 +34,6 @@
 
   <ItemGroup>
     <Compile Remove="Program.cs" />
-    <Page Remove="MainWindow.xaml" />
     <Page Remove="Pages\ScannerPage.xaml" />
     <Page Remove="Pages\SettingsPage.xaml" />
     <Page Remove="Pages\FeatureMapPage.xaml" />

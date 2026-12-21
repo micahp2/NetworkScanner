@@ -30,7 +30,7 @@ public partial class App : Application
 
     public App()
     {
-        // Safe to initialize app-level resources (App.xaml). We still avoid page/window XAML.
+        // Safe to initialize app-level resources (App.xaml). Most pages are still built in code.
         InitializeComponent();
         UnhandledException += App_UnhandledException;
     }
@@ -41,23 +41,8 @@ public partial class App : Application
         {
             WriteCrashLog("OnLaunched.Start", new Exception("Launching app"));
 
-            var navDiag = Environment.GetEnvironmentVariable("NS_NAV_DIAG");
-            if (Environment.GetEnvironmentVariable("NS_XAML_PROBE") == "1")
-            {
-                WriteCrashLog("OnLaunched.XamlProbeStart", new Exception("Loading XamlProbeWindow"));
-                _window = new XamlProbeWindow();
-                WriteCrashLog("OnLaunched.XamlProbeCreated", new Exception("XamlProbeWindow created"));
-            }
-            else if (string.Equals(navDiag, "1", StringComparison.OrdinalIgnoreCase))
-            {
-                _window = new NavDiagWindow();
-                WriteCrashLog("OnLaunched.NavDiagWindowCreated", new Exception("NavDiagWindow created"));
-            }
-            else
-            {
-                _window = new MainWindow();
-                WriteCrashLog("OnLaunched.MainWindowCreated", new Exception("MainWindow created"));
-            }
+            _window = new MainWindow();
+            WriteCrashLog("OnLaunched.MainWindowCreated", new Exception("MainWindow created"));
 
             _window.Activate();
             WriteCrashLog("OnLaunched.Activated", new Exception("Window activated"));

@@ -24,7 +24,7 @@ public sealed class AboutPage : Page
         var version = typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "1.0.14";
         panel.Children.Add(new TextBlock
         {
-            Text = $"Network Scanner\nVersion {version}\nCompatibility mode enabled for local XAML stability.",
+            Text = $"Network Scanner\nVersion {version}",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.8
         });
