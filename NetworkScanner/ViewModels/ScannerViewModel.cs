@@ -118,7 +118,8 @@ public class ScannerViewModel : ObservableObject
 
         PropertyChanged += (s, e) =>
         {
-            if (e.PropertyName is nameof(IPRanges) or nameof(Ports) or nameof(DeepScanPorts) or nameof(ScanIPv6) or nameof(ShowOffline) or nameof(ShowCached) or nameof(PeriodicScanEnabled) or nameof(PeriodicScanIntervalMinutes))
+            if (e.PropertyName is nameof(IPRanges) or nameof(Ports) or nameof(DeepScanPorts) or nameof(ScanIPv6) or nameof(ShowOffline) or nameof(ShowCached) or nameof(PeriodicScanEnabled) or nameof(PeriodicScanIntervalMinutes)
+                or nameof(ResolveDns) or nameof(LookupMac) or nameof(LookupVendor) or nameof(ScanIPv4) or nameof(PingTimeoutMs) or nameof(PortTimeoutMs) or nameof(PlayCompleteSound) or nameof(PlayStoppedSound))
             {
                 SaveSettings();
             }
@@ -271,13 +272,69 @@ public class ScannerViewModel : ObservableObject
         }
     }
 
-    public bool ResolveDns { get; set; } = true;
-    public bool LookupMac { get; set; } = true;
-    public bool LookupVendor { get; set; } = true;
-    public bool ScanIPv4 { get; set; } = true;
-    public bool ScanIPv6 { get; set; }
-    public int PingTimeoutMs { get; set; } = 3000;
-    public int PortTimeoutMs { get; set; } = 1500;
+    private bool _resolveDns = true;
+    private bool _lookupMac = true;
+    private bool _lookupVendor = true;
+    private bool _scanIPv4 = true;
+    private bool _scanIPv6 = false;
+    private int _pingTimeoutMs = 3000;
+    private int _portTimeoutMs = 1500;
+    private bool _playCompleteSound = true;
+    private bool _playStoppedSound = true;
+
+    public bool ResolveDns
+    {
+        get => _resolveDns;
+        set => SetProperty(ref _resolveDns, value);
+    }
+
+    public bool LookupMac
+    {
+        get => _lookupMac;
+        set => SetProperty(ref _lookupMac, value);
+    }
+
+    public bool LookupVendor
+    {
+        get => _lookupVendor;
+        set => SetProperty(ref _lookupVendor, value);
+    }
+
+    public bool ScanIPv4
+    {
+        get => _scanIPv4;
+        set => SetProperty(ref _scanIPv4, value);
+    }
+
+    public bool ScanIPv6
+    {
+        get => _scanIPv6;
+        set => SetProperty(ref _scanIPv6, value);
+    }
+
+    public int PingTimeoutMs
+    {
+        get => _pingTimeoutMs;
+        set => SetProperty(ref _pingTimeoutMs, value);
+    }
+
+    public int PortTimeoutMs
+    {
+        get => _portTimeoutMs;
+        set => SetProperty(ref _portTimeoutMs, value);
+    }
+
+    public bool PlayCompleteSound
+    {
+        get => _playCompleteSound;
+        set => SetProperty(ref _playCompleteSound, value);
+    }
+
+    public bool PlayStoppedSound
+    {
+        get => _playStoppedSound;
+        set => SetProperty(ref _playStoppedSound, value);
+    }
 
     private bool _showOffline = true;
     private bool _showCached = true;
@@ -448,7 +505,7 @@ public class ScannerViewModel : ObservableObject
 
             if (wasCountingDown)
             {
-                App.PlayScanStopped();
+                if (PlayStoppedSound) App.PlayScanStopped();
             }
 
             return;
@@ -480,8 +537,15 @@ public class ScannerViewModel : ObservableObject
             var hosts = await _backend.ScanAsync(
                 IPRanges,
                 Ports,
-                ScanIPv4,
-                ScanIPv6,
+                new ScanOptions
+                {
+                    ScanIPv4 = ScanIPv4,
+                    ScanIPv6 = ScanIPv6,
+                    ResolveDNS = ResolveDns,
+                    LookupMAC = LookupMac,
+                    PingTimeout = PingTimeoutMs,
+                    PortTimeout = PortTimeoutMs
+                },
                 token,
                 onHostFound: row => RunOnUi(() => _ = HandleHostFoundAsync(row)),
                 onStatus: status => RunOnUi(() =>
@@ -498,7 +562,7 @@ public class ScannerViewModel : ObservableObject
                 ApplySearchHighlights();
                 TransitionLifecycle(ScanLifecycleState.Completed, $"Scan complete - {Results.Count} active host(s)");
 
-                App.PlayScanComplete();
+                if (PlayCompleteSound) App.PlayScanComplete();
                 
                 if (PeriodicScanEnabled)
                 {
@@ -518,7 +582,7 @@ public class ScannerViewModel : ObservableObject
             {
                 TransitionLifecycle(ScanLifecycleState.Cancelled, "Scan cancelled.");
                 UpdateStatusWithCounts("Scan cancelled");
-                App.PlayScanStopped();
+                if (PlayStoppedSound) App.PlayScanStopped();
             });
         }
         catch (Exception ex)
@@ -527,7 +591,7 @@ public class ScannerViewModel : ObservableObject
             {
                 TransitionLifecycle(ScanLifecycleState.Faulted, $"Scan failed: {ex.Message}");
                 UpdateStatusWithCounts($"Error: {ex.Message}");
-                App.PlayScanStopped();
+                if (PlayStoppedSound) App.PlayScanStopped();
             });
         }
         finally
@@ -1485,6 +1549,14 @@ public class ScannerViewModel : ObservableObject
                 Ports = Ports,
                 DeepScanPorts = DeepScanPorts,
                 ScanIPv6 = ScanIPv6,
+                ResolveDns = ResolveDns,
+                LookupMac = LookupMac,
+                LookupVendor = LookupVendor,
+                ScanIPv4 = ScanIPv4,
+                PingTimeoutMs = PingTimeoutMs,
+                PortTimeoutMs = PortTimeoutMs,
+                PlayCompleteSound = PlayCompleteSound,
+                PlayStoppedSound = PlayStoppedSound,
                 ShowOffline = ShowOffline,
                 ShowCached = ShowCached,
                 PeriodicScanEnabled = PeriodicScanEnabled,
@@ -1521,6 +1593,14 @@ public class ScannerViewModel : ObservableObject
                     if (!string.IsNullOrWhiteSpace(settings.DeepScanPorts))
                         DeepScanPorts = settings.DeepScanPorts;
                     ScanIPv6 = settings.ScanIPv6;
+                    ResolveDns = settings.ResolveDns;
+                    LookupMac = settings.LookupMac;
+                    LookupVendor = settings.LookupVendor;
+                    ScanIPv4 = settings.ScanIPv4;
+                    PingTimeoutMs = settings.PingTimeoutMs;
+                    PortTimeoutMs = settings.PortTimeoutMs;
+                    PlayCompleteSound = settings.PlayCompleteSound;
+                    PlayStoppedSound = settings.PlayStoppedSound;
                     ShowOffline = settings.ShowOffline;
                     ShowCached = settings.ShowCached;
                     PeriodicScanEnabled = settings.PeriodicScanEnabled;
@@ -1541,6 +1621,14 @@ public class ScannerScopeSettings
     public string Ports { get; set; } = "80";
     public string DeepScanPorts { get; set; } = "22,80,443,8080-8090";
     public bool ScanIPv6 { get; set; }
+    public bool ResolveDns { get; set; } = true;
+    public bool LookupMac { get; set; } = true;
+    public bool LookupVendor { get; set; } = true;
+    public bool ScanIPv4 { get; set; } = true;
+    public int PingTimeoutMs { get; set; } = 3000;
+    public int PortTimeoutMs { get; set; } = 1500;
+    public bool PlayCompleteSound { get; set; } = true;
+    public bool PlayStoppedSound { get; set; } = true;
     public bool ShowOffline { get; set; }
     public bool ShowCached { get; set; } = true;
     public bool PeriodicScanEnabled { get; set; }

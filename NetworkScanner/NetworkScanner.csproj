@@ -35,7 +35,6 @@
   <ItemGroup>
     <Compile Remove="Program.cs" />
     <Page Remove="Pages\ScannerPage.xaml" />
-    <Page Remove="Pages\SettingsPage.xaml" />
     <Page Remove="Pages\FeatureMapPage.xaml" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Dapper" Version="2.1.35" />

@@ -1,65 +1,36 @@
 <Page
     x:Class="NetworkScanner.Pages.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer>
-        <StackPanel Padding="16" Spacing="12">
-            <TextBlock Text="Settings &amp; Scan Options (prototype)" Style="{ThemeResource TitleTextBlockStyle}" />
-            <TextBlock Text="All controls are mock-ready and mapped to existing capabilities." Opacity="0.8" TextWrapping="Wrap" />
+        <StackPanel MaxWidth="640" Padding="24,16" Spacing="12" HorizontalAlignment="Left">
+            <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
 
-            <Expander Header="Scan Options" IsExpanded="True">
-                <StackPanel Spacing="8" Padding="0,8,0,0">
-                    <ToggleSwitch Header="Resolve DNS" IsOn="{Binding ResolveDns, Mode=TwoWay}" />
-                    <ToggleSwitch Header="Lookup MAC" IsOn="{Binding LookupMac, Mode=TwoWay}" />
-                    <ToggleSwitch Header="Lookup Vendor" IsOn="{Binding LookupVendor, Mode=TwoWay}" />
-                    <ToggleSwitch Header="Scan IPv4" IsOn="{Binding ScanIPv4, Mode=TwoWay}" />
-                    <ToggleSwitch Header="Scan IPv6" IsOn="{Binding ScanIPv6, Mode=TwoWay}" />
+            <TextBlock Text="Scanning" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <ToggleSwitch Header="Scan IPv4" IsOn="{x:Bind ViewModel.ScanIPv4, Mode=TwoWay}" />
+            <ToggleSwitch Header="Scan IPv6" IsOn="{x:Bind ViewModel.ScanIPv6, Mode=TwoWay}" />
+            <ToggleSwitch Header="Resolve hostnames" IsOn="{x:Bind ViewModel.ResolveDns, Mode=TwoWay}" />
+            <ToggleSwitch Header="Look up MAC addresses" IsOn="{x:Bind ViewModel.LookupMac, Mode=TwoWay}" />
+            <NumberBox x:Name="PingTimeoutBox" Header="Ping timeout (ms)" Width="200" HorizontalAlignment="Left"
+                       Minimum="100" Maximum="10000" SmallChange="100" SpinButtonPlacementMode="Inline"
+                       ValueChanged="PingTimeoutBox_ValueChanged" />
+            <NumberBox x:Name="PortTimeoutBox" Header="Port timeout (ms)" Width="200" HorizontalAlignment="Left"
+                       Minimum="100" Maximum="10000" SmallChange="100" SpinButtonPlacementMode="Inline"
+                       ValueChanged="PortTimeoutBox_ValueChanged" />
 
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="Ping Timeout (ms)" VerticalAlignment="Center" Width="140" />
-                        <NumberBox Value="{Binding PingTimeoutMs, Mode=TwoWay}" Minimum="100" Maximum="10000" Width="140" />
-                    </StackPanel>
+            <TextBlock Text="Periodic scan" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <ToggleSwitch Header="Rescan automatically" IsOn="{x:Bind ViewModel.PeriodicScanEnabled, Mode=TwoWay}" />
+            <NumberBox x:Name="IntervalBox" Header="Interval (minutes)" Width="200" HorizontalAlignment="Left"
+                       Minimum="1" Maximum="1440" SpinButtonPlacementMode="Inline"
+                       ValueChanged="IntervalBox_ValueChanged" />
 
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="Port Timeout (ms)" VerticalAlignment="Center" Width="140" />
-                        <NumberBox Value="{Binding PortTimeoutMs, Mode=TwoWay}" Minimum="100" Maximum="10000" Width="140" />
-                    </StackPanel>
-                </StackPanel>
-            </Expander>
+            <TextBlock Text="Device details" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <ToggleSwitch Header="Look up vendor when refreshing a device" IsOn="{x:Bind ViewModel.LookupVendor, Mode=TwoWay}" />
 
-            <Expander Header="Appearance" IsExpanded="True">
-                <StackPanel Spacing="8" Padding="0,8,0,0">
-                    <TextBlock Text="Theme" />
-                    <RadioButtons SelectedItem="{Binding AppThemeMode, Mode=TwoWay}">
-                        <x:String>Use system theme</x:String>
-                        <x:String>Light</x:String>
-                        <x:String>Dark</x:String>
-                    </RadioButtons>
-                    <InfoBar IsOpen="True" Severity="Informational" IsClosable="False"
-                             Message="Prototype uses WinUI theme resources so Light/Dark transition remains easy to implement." />
-                </StackPanel>
-            </Expander>
-
-            <Expander Header="Sound Events" IsExpanded="False">
-                <StackPanel Padding="0,8,0,0" Spacing="8">
-                    <CheckBox Content="Play scan complete sound" IsChecked="True" />
-                    <CheckBox Content="Play scan stopped sound" IsChecked="True" />
-                    <TextBlock Text="(Mock controls; not yet wired to real sound playback)" Opacity="0.7" />
-                </StackPanel>
-            </Expander>
-
-            <Expander Header="Persistence" IsExpanded="False">
-                <StackPanel Padding="0,8,0,0" Spacing="8">
-                    <CheckBox Content="Persist column layout" IsChecked="True" />
-                    <CheckBox Content="Persist known devices" IsChecked="True" />
-                    <CheckBox Content="Persist OUI vendor cache" IsChecked="True" />
-                    <TextBlock Text="(Mock storage toggles for future implementation wiring)" Opacity="0.7" />
-                </StackPanel>
-            </Expander>
+            <TextBlock Text="Sounds" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <ToggleSwitch Header="Play a sound when a scan completes" IsOn="{x:Bind ViewModel.PlayCompleteSound, Mode=TwoWay}" />
+            <ToggleSwitch Header="Play a sound when a scan stops" IsOn="{x:Bind ViewModel.PlayStoppedSound, Mode=TwoWay}" />
         </StackPanel>
     </ScrollViewer>
 </Page>
