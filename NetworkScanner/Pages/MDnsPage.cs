@@ -16,7 +16,6 @@ using NetworkScanner.Core;
 using NetworkScanner.Common;
 using NetworkScanner.Models;
 using NetworkScanner.ViewModels;
-using WinUI.TableView;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -41,10 +40,10 @@ public sealed class MDnsPage : Page
     private readonly ComboBox _filterCombo;
     private readonly CheckBox _autoScrollCheck;
     private readonly CheckBox _playSoundCheck;
-    private readonly TableView _packetsList;
-    private readonly TableView _stormsList;
-    private readonly DiscoveryTable _packetsTable;
-    private readonly DiscoveryTable _stormsTable;
+    private readonly ListView _packetsList;
+    private readonly ListView _stormsList;
+    private readonly ResizableColumnTable _packetsTable;
+    private readonly ResizableColumnTable _stormsTable;
     private readonly TextBlock _statusText;
     private readonly TextBlock _packetCountText;
     private readonly TextBlock _matterCountText;
@@ -179,40 +178,42 @@ public sealed class MDnsPage : Page
 
         _stormCountText = new TextBlock { Text = "0 events", Opacity = 0.7, FontSize = 12 };
 
-        _packetsTable = new DiscoveryTable(
+        _packetsTable = new ResizableColumnTable(
             new[]
             {
-                new DiscoveryTable.Column("Time", "Time", "TimeText", 100, 70),
-                new DiscoveryTable.Column("SourceIP", "Source IP", "SourceIP", 140, 90),
-                new DiscoveryTable.Column("Protocol", "Proto", "Protocol", 70, 50),
-                new DiscoveryTable.Column("Service", "Service", "PacketType", 140, 70),
-                new DiscoveryTable.Column("Query", "Query / Detail", "Query", 420, 120),
-                new DiscoveryTable.Column("Size", "Size", "PacketLength", 60, 40),
+                new ResizableColumnTable.ColumnDef("Time", "Time", "TimeText", 100, 70, 0.85),
+                new ResizableColumnTable.ColumnDef("SourceIP", "Source IP", "SourceIP", 140, 90),
+                new ResizableColumnTable.ColumnDef("Protocol", "Proto", "Protocol", 70, 50, SemiBold: true),
+                new ResizableColumnTable.ColumnDef("Service", "Service", "PacketType", 140, 70, 0.9),
+                new ResizableColumnTable.ColumnDef("Query", "Query / Detail", "Query", 420, 120),
+                new ResizableColumnTable.ColumnDef("Size", "Size", "PacketLength", 60, 40, 0.75),
             },
             "discovery-packets-columns-winui.json",
-            _packets);
-        _packetsList = _packetsTable.View;
-        AttachRowActions(_packetsList);
-        _packetsTable.SortRequested += SortPacketsBy;
+            _packets,
+            bindSearchHighlight: true);
+        _packetsList = _packetsTable.ListView;
+        _packetsList.ContainerContentChanging += OnListContainerContentChanging;
+        _packetsTable.ColumnSortRequested += SortPacketsBy;
         _packetsTable.SetSortState(_packetSortKey, _packetSortAscending);
 
-        _stormsTable = new DiscoveryTable(
+        _stormsTable = new ResizableColumnTable(
             new[]
             {
-                new DiscoveryTable.Column("SourceIP", "Source IP", "SourceIP", 140, 90),
-                new DiscoveryTable.Column("Events", "Events", "EventCount", 70, 50),
-                new DiscoveryTable.Column("LastSeen", "Last Seen", "TimeText", 110, 80),
-                new DiscoveryTable.Column("Latest", "Latest", "LatestRateText", 90, 70),
-                new DiscoveryTable.Column("Max", "Max", "MaxRateText", 90, 70),
-                new DiscoveryTable.Column("Protos", "Protos", "ProtocolsText", 100, 60),
-                new DiscoveryTable.Column("Services", "Services", "ServicesText", 180, 80),
-                new DiscoveryTable.Column("Warning", "Latest warning", "WarningMessage", 420, 120),
+                new ResizableColumnTable.ColumnDef("SourceIP", "Source IP", "SourceIP", 140, 90, SemiBold: true),
+                new ResizableColumnTable.ColumnDef("Events", "Events", "EventCount", 70, 50),
+                new ResizableColumnTable.ColumnDef("LastSeen", "Last Seen", "TimeText", 110, 80, 0.85),
+                new ResizableColumnTable.ColumnDef("Latest", "Latest", "LatestRateText", 90, 70),
+                new ResizableColumnTable.ColumnDef("Max", "Max", "MaxRateText", 90, 70),
+                new ResizableColumnTable.ColumnDef("Protos", "Protos", "ProtocolsText", 100, 60),
+                new ResizableColumnTable.ColumnDef("Services", "Services", "ServicesText", 180, 80),
+                new ResizableColumnTable.ColumnDef("Warning", "Latest warning", "WarningMessage", 420, 120, 0.85),
             },
             "discovery-storms-columns-winui.json",
-            _stormSummaries);
-        _stormsList = _stormsTable.View;
-        AttachRowActions(_stormsList);
-        _stormsTable.SortRequested += SortStormsBy;
+            _stormSummaries,
+            bindSearchHighlight: true);
+        _stormsList = _stormsTable.ListView;
+        _stormsList.ContainerContentChanging += OnListContainerContentChanging;
+        _stormsTable.ColumnSortRequested += SortStormsBy;
         _stormsTable.SetSortState(_stormSortKey, _stormSortAscending);
 
         var packetsCard = Card(new Thickness(0));
@@ -221,9 +222,9 @@ public sealed class MDnsPage : Page
         packetsPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var packetsHeader = SectionHeader("Packets", null);
         Grid.SetRow(packetsHeader, 0);
-        Grid.SetRow(_packetsTable.View, 1);
+        Grid.SetRow(_packetsTable.Root, 1);
         packetsPanel.Children.Add(packetsHeader);
-        packetsPanel.Children.Add(_packetsTable.View);
+        packetsPanel.Children.Add(_packetsTable.Root);
         packetsCard.Child = packetsPanel;
 
         var stormsCard = Card(new Thickness(0));
@@ -232,9 +233,9 @@ public sealed class MDnsPage : Page
         stormsPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var stormsHeader = SectionHeader("Storm Sources (grouped by IP)", _stormCountText);
         Grid.SetRow(stormsHeader, 0);
-        Grid.SetRow(_stormsTable.View, 1);
+        Grid.SetRow(_stormsTable.Root, 1);
         stormsPanel.Children.Add(stormsHeader);
-        stormsPanel.Children.Add(_stormsTable.View);
+        stormsPanel.Children.Add(_stormsTable.Root);
         stormsCard.Child = stormsPanel;
 
         _packetsRow = new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 120 };
@@ -987,18 +988,23 @@ public sealed class MDnsPage : Page
             : "Ready — click Start Monitor to listen for mDNS and SSDP traffic";
     }
 
-    private void AttachRowActions(TableView table)
+    private void OnListContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
+        if (args.ItemContainer is not ListViewItem container) return;
+        if (container.ContextFlyout is not null) return;
+
         var menu = new MenuFlyout();
-        table.RowContextFlyout = menu;
-        table.RowContextFlyoutOpening += (_, e) => BuildRowContextMenu(menu, e.Item);
-
-        table.DoubleTapped += (_, e) =>
+        menu.Opening += (s, _) =>
         {
-            var item = (e.OriginalSource as FrameworkElement)?.DataContext;
-            if (item is not (PacketDisplayItem or StormIpSummary)) return;
+            if (s is not MenuFlyout flyout) return;
+            BuildRowContextMenu(flyout, container.Content ?? container.DataContext);
+        };
+        container.ContextFlyout = menu;
 
-            var row = _scanner.FindDeviceByIp(GetSourceIp(item));
+        container.DoubleTapped += (_, _) =>
+        {
+            var ip = GetSourceIp(container.Content ?? container.DataContext);
+            var row = _scanner.FindDeviceByIp(ip);
             if (row is not null)
                 ((MainWindow)((App)Application.Current).MainWindow!).NavigateToDeepInfo(row);
         };
