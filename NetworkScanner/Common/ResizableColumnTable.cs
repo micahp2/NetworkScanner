@@ -29,6 +29,9 @@ public sealed class ResizableColumnTable
     private readonly TranslateTransform _dragTranslation = new();
     private readonly bool _bindSearchHighlight;
 
+    private double _viewportWidth;
+    private int _dropIndex = -1;
+    private Border? _dropMarker;
     private bool _isResizingColumn;
     private int _resizingColumnIndex = -1;
     private double _resizeStartX;
@@ -60,7 +63,8 @@ public sealed class ResizableColumnTable
 
         LoadLayoutOrDefault();
 
-        _tableGrid = new Grid { Width = TotalWidth };
+        // Left aligned: a centered table moves under the pointer while a column is resized.
+        _tableGrid = new Grid { Width = TotalWidth, HorizontalAlignment = HorizontalAlignment.Left };
         _tableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _tableGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -105,8 +109,10 @@ public sealed class ResizableColumnTable
             VerticalScrollMode = ScrollMode.Disabled,
             Content = _tableGrid
         };
-        scroll.SizeChanged += (_, _) =>
+        scroll.SizeChanged += (_, e) =>
         {
+            _viewportWidth = e.NewSize.Width;
+            ApplyTableWidth();
             if (scroll.ActualHeight > 0)
                 _tableGrid.MinHeight = scroll.ActualHeight;
         };
@@ -130,9 +136,13 @@ public sealed class ResizableColumnTable
 
     private double TotalWidth => _columnWidths.Sum() + 12;
 
+    // Fill the view when the columns are narrower than it, scroll when they are wider.
+    private void ApplyTableWidth() => _tableGrid.Width = Math.Max(TotalWidth, _viewportWidth);
+
     private void RebuildHeader()
     {
         _headerGrid.Children.Clear();
+        _dropMarker = null;
         _headerGrid.ColumnDefinitions.Clear();
         _headerColumns.Clear();
         _headerCells.Clear();
@@ -312,16 +322,23 @@ public sealed class ResizableColumnTable
             e.Handled = true;
         };
 
-        grip.PointerReleased += (sender, e) =>
+        void EndResize()
         {
+            if (!_isResizingColumn) return;
             _isResizingColumn = false;
             _resizingColumnIndex = -1;
             line.Background = Brush(0x88, 0x8D, 0x96, 0xA4);
-            ((UIElement)sender).ReleasePointerCapture(e.Pointer);
             ListView.ItemTemplate = BuildRowTemplate();
             SaveLayout();
+        }
+
+        grip.PointerReleased += (sender, e) =>
+        {
+            EndResize();
+            ((UIElement)sender).ReleasePointerCapture(e.Pointer);
             e.Handled = true;
         };
+        grip.PointerCaptureLost += (_, _) => EndResize();
     }
 
     private void Header_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -362,23 +379,11 @@ public sealed class ResizableColumnTable
         {
             _dragTranslation.X = currentX - _pointerPressStartPos.X;
 
-            var curIndex = _columnOrder.IndexOf(_draggingColumnKey);
-            if (curIndex < 0) return;
+            var from = _columnOrder.IndexOf(_draggingColumnKey);
+            if (from < 0) return;
 
-            if (curIndex > 0)
-            {
-                var leftMidpoint = GetColumnLeft(curIndex - 1) + _columnWidths[curIndex - 1] / 2;
-                if (currentX < leftMidpoint)
-                    SwapColumns(curIndex, curIndex - 1);
-            }
-
-            if (curIndex < _columnOrder.Count - 1)
-            {
-                var rightMidpoint = GetColumnLeft(curIndex + 1) + _columnWidths[curIndex + 1] / 2;
-                if (currentX > rightMidpoint)
-                    SwapColumns(curIndex, curIndex + 1);
-            }
-
+            _dropIndex = ColumnDrop.TargetIndex(_columnWidths, from, currentX);
+            ShowDropMarker(from, _dropIndex);
             e.Handled = true;
         }
     }
@@ -391,10 +396,17 @@ public sealed class ResizableColumnTable
         var clickedKey = _draggingColumnKey;
         if (_isDraggingColumn)
         {
-            highlight.ReleasePointerCapture(e.Pointer);
+            var from = _columnOrder.IndexOf(clickedKey);
+            var to = _dropIndex;
             EndDrag(highlight);
-            ApplyOrderAndWidths(updateTemplate: true);
-            SaveLayout();
+            highlight.ReleasePointerCapture(e.Pointer);
+            if (from >= 0 && to >= 0 && from != to)
+            {
+                MoveColumn(from, to);
+                ApplyOrderAndWidths(updateTemplate: true);
+                SaveLayout();
+            }
+
             e.Handled = true;
         }
         else
@@ -405,42 +417,57 @@ public sealed class ResizableColumnTable
         }
     }
 
-    private void Header_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
-    {
-        EndDrag((Border)sender);
-        ApplyOrderAndWidths(updateTemplate: true);
-        SaveLayout();
-    }
+    private void Header_PointerCaptureLost(object sender, PointerRoutedEventArgs e) => EndDrag((Border)sender);
 
     private void EndDrag(Border highlight)
     {
         _isDraggingColumn = false;
         _draggingColumnKey = null;
+        _dropIndex = -1;
+        if (_dropMarker is not null)
+            _dropMarker.Visibility = Visibility.Collapsed;
         highlight.RenderTransform = null;
         Canvas.SetZIndex(highlight, 0);
         UpdateSortIndicators();
     }
 
-    private void SwapColumns(int index1, int index2)
+    private void MoveColumn(int from, int to)
     {
-        (_columnOrder[index1], _columnOrder[index2]) = (_columnOrder[index2], _columnOrder[index1]);
-        (_columnWidths[index1], _columnWidths[index2]) = (_columnWidths[index2], _columnWidths[index1]);
-        (_minWidths[index1], _minWidths[index2]) = (_minWidths[index2], _minWidths[index1]);
+        var key = _columnOrder[from];
+        _columnOrder.RemoveAt(from);
+        _columnOrder.Insert(to, key);
+        Move(_columnWidths, from, to);
+        Move(_minWidths, from, to);
 
-        if (index2 > index1)
-            _pointerPressStartPos.X += _columnWidths[index1];
-        else
-            _pointerPressStartPos.X -= _columnWidths[index2];
-
-        ApplyOrderAndWidths(updateTemplate: false);
+        static void Move(double[] values, int from, int to)
+        {
+            var list = values.ToList();
+            list.RemoveAt(from);
+            list.Insert(to, values[from]);
+            list.CopyTo(values);
+        }
     }
 
-    private double GetColumnLeft(int index)
+    private void ShowDropMarker(int from, int to)
     {
-        double left = 0;
-        for (var i = 0; i < index && i < _columnWidths.Length; i++)
-            left += _columnWidths[i];
-        return left;
+        if (_dropMarker is null)
+        {
+            _dropMarker = new Border
+            {
+                Width = 3,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = Brush(0xFF, 0x4A, 0x8D, 0xF7),
+                IsHitTestVisible = false
+            };
+            Grid.SetColumnSpan(_dropMarker, _columnOrder.Count);
+            _headerGrid.Children.Add(_dropMarker);
+        }
+
+        // Edge of the target slot, counted with the dragged column still in place.
+        var slot = to > from ? to + 1 : to;
+        var x = _columnWidths.Take(slot).Sum();
+        _dropMarker.Margin = new Thickness(Math.Max(0, x - 2), 0, 0, 0);
+        _dropMarker.Visibility = from == to ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void ApplyOrderAndWidths(bool updateTemplate)
@@ -451,7 +478,7 @@ public sealed class ResizableColumnTable
                 _headerColumns[i].Width = new GridLength(_columnWidths[i]);
         }
 
-        _tableGrid.Width = TotalWidth;
+        ApplyTableWidth();
 
         for (var i = 0; i < _columnOrder.Count; i++)
         {
@@ -467,7 +494,7 @@ public sealed class ResizableColumnTable
 
     private void ApplyWidthsToVisibleRows()
     {
-        _tableGrid.Width = TotalWidth;
+        ApplyTableWidth();
 
         foreach (var item in ListView.Items)
         {
