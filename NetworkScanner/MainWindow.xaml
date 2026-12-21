@@ -14,9 +14,11 @@
         </Grid.RowDefinitions>
 
         <TitleBar x:Name="AppTitleBar" Title="Network Scanner">
-            <TitleBar.IconSource>
-                <FontIconSource Glyph="&#xE968;" />
-            </TitleBar.IconSource>
+            <!-- Not TitleBar.IconSource: it resets the mouse cursor on every layout pass
+                 (microsoft-ui-xaml issue 11942). -->
+            <TitleBar.LeftHeader>
+                <FontIcon Glyph="&#xE968;" FontSize="16" Margin="16,0,0,0" />
+            </TitleBar.LeftHeader>
             <TitleBar.Content>
                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                     <AutoSuggestBox x:Name="SearchBox"
