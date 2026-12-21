@@ -1519,11 +1519,8 @@ public class ScannerViewModel : ObservableObject
 
         var selected = SelectedResult;
 
-        Results.Clear();
-        foreach (var item in ordered)
-        {
-            Results.Add(item);
-        }
+        // Only touch rows that moved: a full refill on every scan result redraws the whole list.
+        CollectionSync.Apply(Results, ordered.ToList());
 
         if (selected != null && Results.Contains(selected))
         {
