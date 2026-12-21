@@ -71,7 +71,7 @@ public sealed class MDnsPage : Page
     private RowDefinition? _stormsRow;
     private Grid? _splitHost;
     private string _packetSortKey = "Time";
-    private bool _packetSortAscending;
+    private bool _packetSortAscending = true;
     private string _stormSortKey = "LastSeen";
     private bool _stormSortAscending;
     private int _currentSearchIndex = -1;
@@ -547,41 +547,28 @@ public sealed class MDnsPage : Page
     {
         var changed = false;
         var addedPackets = 0;
-        var useFullRebuild = NeedsFullVisibleRebuild();
+        var addedStormIps = 0;
 
         while (_pendingPackets.TryDequeue(out var packet))
         {
             _packetHistory.Add(packet);
             changed = true;
-            if (!useFullRebuild && PassesPacketFilter(packet))
-            {
-                _packets.Add(packet);
+            if (PassesPacketFilter(packet))
                 addedPackets++;
-            }
         }
 
         while (_packetHistory.Count > 1000)
         {
-            var removed = _packetHistory[0];
             _packetHistory.RemoveAt(0);
-            if (!useFullRebuild)
-                _packets.Remove(removed);
             changed = true;
         }
 
-        var addedStormIps = 0;
         while (_pendingStorms.TryDequeue(out var storm))
         {
             _stormEvents.Add(storm);
-            if (useFullRebuild)
-            {
-                UpsertStormSummary(storm);
-            }
-            else if (UpsertStormSummaryIncremental(storm))
-            {
+            if (!_stormByIp.ContainsKey(storm.SourceIP))
                 addedStormIps++;
-            }
-
+            UpsertStormSummary(storm);
             changed = true;
         }
 
@@ -601,17 +588,17 @@ public sealed class MDnsPage : Page
 
         UpdateCounters();
 
-        if (changed && useFullRebuild)
+        if (changed)
         {
-            ApplyVisibleFilters(resetSearchIndex: false);
-        }
-        else
-        {
-            UpdateStormCountText();
+            SyncVisibleRows();
+            if (GetActiveSearchTerm() is not null)
+                RebuildSearchMatches(preserveIndex: true);
+
             if (_autoScrollCheck.IsChecked == true)
             {
-                if (addedPackets > 0 && _packets.Count > 0)
-                    _packetsList.ScrollIntoView(_packets[^1]);
+                // Follow new packets only while sorted by time, wherever the newest end is.
+                if (addedPackets > 0 && _packets.Count > 0 && _packetSortKey == "Time")
+                    _packetsList.ScrollIntoView(_packetSortAscending ? _packets[^1] : _packets[0]);
                 if (addedStormIps > 0 && _stormSummaries.Count > 0)
                     _stormsList.ScrollIntoView(_stormSummaries[0]);
             }
@@ -628,33 +615,12 @@ public sealed class MDnsPage : Page
         }
     }
 
-    private bool NeedsFullVisibleRebuild() =>
-        GetActiveSearchTerm() is not null
-        || _filterCombo.SelectedIndex != 0
-        || !string.Equals(_packetSortKey, "Time", StringComparison.OrdinalIgnoreCase)
-        || _packetSortAscending
-        || !string.Equals(_stormSortKey, "LastSeen", StringComparison.OrdinalIgnoreCase)
-        || _stormSortAscending;
-
-    private bool UpsertStormSummaryIncremental(StormDisplayItem storm)
+    // Live updates change only the rows that differ. Refilling the lists makes them flash.
+    private void SyncVisibleRows()
     {
-        if (_stormByIp.TryGetValue(storm.SourceIP, out var existing))
-        {
-            existing.Apply(storm);
-            _stormSummaries.Remove(existing);
-            if (PassesStormFilter(existing))
-                _stormSummaries.Insert(0, existing);
-            return false;
-        }
-
-        var summary = new StormIpSummary(storm.SourceIP);
-        summary.Apply(storm);
-        _stormByIp[storm.SourceIP] = summary;
-        if (!PassesStormFilter(summary))
-            return false;
-
-        _stormSummaries.Insert(0, summary);
-        return true;
+        CollectionSync.Apply(_packets, OrderPackets(_packetHistory.Where(PassesPacketFilter)).ToList());
+        CollectionSync.Apply(_stormSummaries, OrderStorms(_stormByIp.Values.Where(PassesStormFilter)).ToList());
+        UpdateStormCountText();
     }
 
     private void SortPacketsBy(string columnKey)
