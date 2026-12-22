@@ -34,6 +34,23 @@ public static class DeviceIdentityHelper
         return null;
     }
 
+    /// <summary>
+    /// The row a scan reply with this MAC should update, or null if it needs its own row.
+    /// One device can answer on several addresses, so a row already seen in this scan is
+    /// never moved to another address. A row not yet seen is (the device changed address).
+    /// </summary>
+    public static T? FindRowForMac<T>(IEnumerable<T> rows, string? mac, string ip,
+        Func<T, string> getMac, Func<T, string> getIp, Func<T, bool> seenThisScan)
+        where T : class
+    {
+        var normalizedMac = NormalizeMac(mac);
+        if (normalizedMac is null) return null;
+
+        var sameMac = rows.Where(r => string.Equals(NormalizeMac(getMac(r)), normalizedMac, StringComparison.OrdinalIgnoreCase)).ToList();
+        return sameMac.FirstOrDefault(r => string.Equals(getIp(r), ip, StringComparison.OrdinalIgnoreCase))
+            ?? sameMac.FirstOrDefault(r => !seenThisScan(r));
+    }
+
     public static void MergeScanFields(ScanResult target, ScanResult incoming)
     {
         if (!string.IsNullOrWhiteSpace(incoming.IPAddress))

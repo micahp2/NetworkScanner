@@ -130,6 +130,39 @@ public class ScannerViewModel : ObservableObject
         };
     }
 
+    private bool _useRouterSnmp = true;
+    private string _snmpCommunity = "public";
+    private string _routerAddress = string.Empty;
+
+    public bool UseRouterSnmp
+    {
+        get => _useRouterSnmp;
+        set { if (_useRouterSnmp != value) { _useRouterSnmp = value; SaveSettings(); } }
+    }
+
+    public string SnmpCommunity
+    {
+        get => _snmpCommunity;
+        set { if (_snmpCommunity != value) { _snmpCommunity = value; SaveSettings(); } }
+    }
+
+    public string RouterAddress
+    {
+        get => _routerAddress;
+        set { if (_routerAddress != value) { _routerAddress = value; SaveSettings(); } }
+    }
+
+    public string UniFiAddress { get; private set; } = string.Empty;
+    public string UniFiFingerprint { get; private set; } = string.Empty;
+
+    /// <summary>Saves the gateway address and the certificate the user trusts (not the API key).</summary>
+    public void SetUniFiGateway(string address, string fingerprint)
+    {
+        UniFiAddress = address;
+        UniFiFingerprint = fingerprint;
+        SaveSettings();
+    }
+
     public void RefreshScopeFilters() => RefreshFilteredResults();
 
     public ScanResultRow? FindDeviceByIp(string? ip)
@@ -544,7 +577,13 @@ public class ScannerViewModel : ObservableObject
                     ResolveDNS = ResolveDns,
                     LookupMAC = LookupMac,
                     PingTimeout = PingTimeoutMs,
-                    PortTimeout = PortTimeoutMs
+                    PortTimeout = PortTimeoutMs,
+                    UseRouterSnmp = UseRouterSnmp,
+                    SnmpCommunity = SnmpCommunity,
+                    RouterAddress = RouterAddress,
+                    UniFiAddress = UniFiAddress,
+                    UniFiApiKey = UniFiKeyStore.Read(),
+                    UniFiFingerprint = UniFiFingerprint
                 },
                 token,
                 onHostFound: row => RunOnUi(() => _ = HandleHostFoundAsync(row)),
@@ -618,9 +657,9 @@ public class ScannerViewModel : ObservableObject
         incoming.LastSeen = now;
 
         var normalizedMac = DeviceIdentityHelper.NormalizeMac(incoming.MACAddress);
-        var existingByMac = normalizedMac is not null
-            ? DeviceIdentityHelper.FindExistingRow(_allResults, normalizedMac, string.Empty, r => r.MACAddress, r => r.IPAddress)
-            : null;
+        // Every row is marked offline when a scan starts, so online means seen in this scan.
+        var existingByMac = DeviceIdentityHelper.FindRowForMac(
+            _allResults, normalizedMac, incoming.IPAddress, r => r.MACAddress, r => r.IPAddress, r => r.IsOnline);
         var existingByIp = !string.IsNullOrWhiteSpace(incoming.IPAddress)
             ? _allResults.FirstOrDefault(r => string.Equals(r.IPAddress, incoming.IPAddress, StringComparison.OrdinalIgnoreCase))
             : null;
@@ -1561,7 +1600,12 @@ public class ScannerViewModel : ObservableObject
                 ShowOffline = ShowOffline,
                 ShowCached = ShowCached,
                 PeriodicScanEnabled = PeriodicScanEnabled,
-                PeriodicScanIntervalMinutes = PeriodicScanIntervalMinutes
+                PeriodicScanIntervalMinutes = PeriodicScanIntervalMinutes,
+                UniFiAddress = UniFiAddress,
+                UniFiFingerprint = UniFiFingerprint,
+                UseRouterSnmp = UseRouterSnmp,
+                SnmpCommunity = SnmpCommunity,
+                RouterAddress = RouterAddress
             };
 
             var dir = Path.GetDirectoryName(_settingsPath);
@@ -1606,6 +1650,11 @@ public class ScannerViewModel : ObservableObject
                     ShowCached = settings.ShowCached;
                     PeriodicScanEnabled = settings.PeriodicScanEnabled;
                     PeriodicScanIntervalMinutes = settings.PeriodicScanIntervalMinutes;
+                    UniFiAddress = settings.UniFiAddress;
+                    UniFiFingerprint = settings.UniFiFingerprint;
+                    UseRouterSnmp = settings.UseRouterSnmp;
+                    SnmpCommunity = settings.SnmpCommunity;
+                    RouterAddress = settings.RouterAddress;
                 }
             }
         }
@@ -1634,6 +1683,11 @@ public class ScannerScopeSettings
     public bool ShowCached { get; set; } = true;
     public bool PeriodicScanEnabled { get; set; }
     public int PeriodicScanIntervalMinutes { get; set; } = 5;
+    public string UniFiAddress { get; set; } = string.Empty;
+    public string UniFiFingerprint { get; set; } = string.Empty;
+    public bool UseRouterSnmp { get; set; } = true;
+    public string SnmpCommunity { get; set; } = "public";
+    public string RouterAddress { get; set; } = string.Empty;
 }
 
 public class SaveFileEventArgs : EventArgs

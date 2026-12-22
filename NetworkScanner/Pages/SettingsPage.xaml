@@ -19,6 +19,26 @@
                        Minimum="100" Maximum="10000" SmallChange="100" SpinButtonPlacementMode="Inline"
                        ValueChanged="PortTimeoutBox_ValueChanged" />
 
+            <TextBlock Text="Router (SNMP)" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <TextBlock TextWrapping="Wrap" Text="Gets MAC addresses on other subnets from the router. The router must have SNMP on. The community string is sent and saved as plain text." />
+            <ToggleSwitch Header="Ask the router for MAC addresses" IsOn="{x:Bind ViewModel.UseRouterSnmp, Mode=TwoWay}" />
+            <TextBox x:Name="SnmpCommunityBox" Header="Community string" Width="320" HorizontalAlignment="Left" TextChanged="SnmpCommunityBox_TextChanged" />
+            <TextBox x:Name="RouterAddressBox" Header="Router address (blank for the default gateway)" Width="320" HorizontalAlignment="Left" TextChanged="RouterAddressBox_TextChanged" />
+            <Button x:Name="RouterTestButton" Content="Test" Click="RouterTest_Click" />
+            <TextBlock x:Name="RouterStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+
+            <TextBlock Text="UniFi gateway (optional)" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <TextBlock TextWrapping="Wrap" Text="Fills in MAC addresses and names the scan cannot find, such as on other subnets. The API key has the same rights as the admin who creates it; this app only reads." />
+            <TextBlock TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="To create a key:&#x0a;1. Open the gateway's own address in a browser (for example https://192.168.2.1), not unifi.ui.com.&#x0a;2. Sign in as a Super Admin or the owner. View Only admins do not see the option.&#x0a;3. Open the Network application and choose Integrations (plug icon, bottom of the left menu). Older versions have it under Settings, Control Plane, Integrations.&#x0a;4. Create an API key, copy it, and paste it below." />
+            <TextBox x:Name="UniFiAddressBox" Header="Gateway address" PlaceholderText="192.168.1.1" Width="320" HorizontalAlignment="Left" />
+            <PasswordBox x:Name="UniFiKeyBox" Header="API key" Width="320" HorizontalAlignment="Left" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="UniFiConnectButton" Content="Connect" Click="UniFiConnect_Click" />
+                <Button Content="Remove" Click="UniFiRemove_Click" />
+                <Button x:Name="UniFiTrustButton" Content="Trust this certificate" Click="UniFiTrust_Click" Visibility="Collapsed" />
+            </StackPanel>
+            <TextBlock x:Name="UniFiStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+
             <TextBlock Text="Periodic scan" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
             <ToggleSwitch Header="Rescan automatically" IsOn="{x:Bind ViewModel.PeriodicScanEnabled, Mode=TwoWay}" />
             <NumberBox x:Name="IntervalBox" Header="Interval (minutes)" Width="200" HorizontalAlignment="Left"
