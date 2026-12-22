@@ -46,7 +46,7 @@
                        ValueChanged="IntervalBox_ValueChanged" />
 
             <TextBlock Text="Device details" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
-            <ToggleSwitch Header="Look up vendor when refreshing a device" IsOn="{x:Bind ViewModel.LookupVendor, Mode=TwoWay}" />
+            <ToggleSwitch Header="Show manufacturer names" IsOn="{x:Bind ViewModel.LookupVendor, Mode=TwoWay}" />
 
             <TextBlock Text="Sounds" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
             <ToggleSwitch Header="Play a sound when a scan completes" IsOn="{x:Bind ViewModel.PlayCompleteSound, Mode=TwoWay}" />

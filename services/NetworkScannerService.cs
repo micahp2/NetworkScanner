@@ -582,6 +582,8 @@ public class NetworkScannerService
                 if (opts.ResolveDNS && string.IsNullOrWhiteSpace(res.Hostname)) res.Hostname = client.Name;
             }
 
+            if (opts.LookupVendor) res.Vendor = OuiTable.Lookup(res.MACAddress);
+
             HostFound?.Invoke(this, res);
             Interlocked.Increment(ref hostsDone);
             ReportProgress(true);

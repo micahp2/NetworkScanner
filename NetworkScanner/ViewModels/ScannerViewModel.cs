@@ -576,6 +576,7 @@ public class ScannerViewModel : ObservableObject
                     ScanIPv6 = ScanIPv6,
                     ResolveDNS = ResolveDns,
                     LookupMAC = LookupMac,
+                    LookupVendor = LookupVendor,
                     PingTimeout = PingTimeoutMs,
                     PortTimeout = PortTimeoutMs,
                     UseRouterSnmp = UseRouterSnmp,
