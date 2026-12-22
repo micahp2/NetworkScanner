@@ -525,14 +525,16 @@ public class NetworkScannerService
         var openFound = 0;
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var progressGate = new object();
+        var estimator = new TimeLeftEstimator();
 
         void ReportProgress()
         {
             if (totalPorts == 0) return;
             lock (progressGate)
             {
-                var progress = new PortProgress(Interlocked.Read(ref portsDone), totalPorts,
-                    Volatile.Read(ref hostsDone), hosts.Count, Volatile.Read(ref openFound), elapsed.Elapsed);
+                var done = Interlocked.Read(ref portsDone);
+                var progress = new PortProgress(done, totalPorts, Volatile.Read(ref hostsDone), hosts.Count,
+                    Volatile.Read(ref openFound), estimator.Update(done, totalPorts, elapsed.Elapsed));
                 StatusChanged?.Invoke(this, progress.Done < progress.Total ? "Scanning ports" : "Looking up names");
                 ProgressChanged?.Invoke(this, progress);
             }
@@ -687,8 +689,43 @@ public class NetworkScannerService
     }
 }
 
+/// <summary>
+/// Estimates the time left in a port scan. Connections finish in bursts as they time out, so the
+/// raw average swings from one reading to the next. This smooths it, then holds the predicted
+/// finish until the smoothed one has clearly moved, so the figure counts down steadily.
+/// </summary>
+public sealed class TimeLeftEstimator
+{
+    private const double SmoothingSeconds = 20;
+    private const double Tolerance = 0.15;
+    private static readonly TimeSpan WarmUp = TimeSpan.FromSeconds(10);
+
+    private double? _smoothed;
+    private double? _shown;
+    private double _last;
+
+    /// <summary>Returns null until there is enough to go on, and once the ports are done.</summary>
+    public TimeSpan? Update(long done, long total, TimeSpan elapsed)
+    {
+        if (done <= 0 || done >= total) return null;
+
+        var now = elapsed.TotalSeconds;
+        var finish = now * total / done;
+        var weight = 1 - Math.Exp(-(now - _last) / SmoothingSeconds);
+        _smoothed = _smoothed is double previous ? previous + (weight * (finish - previous)) : finish;
+        _last = now;
+
+        if (elapsed < WarmUp) return null;
+
+        var allowed = Math.Max(5, Tolerance * (_smoothed.Value - now));
+        if (_shown is not double shown || Math.Abs(_smoothed.Value - shown) > allowed) _shown = _smoothed;
+
+        return TimeSpan.FromSeconds(Math.Max(0, _shown.Value - now));
+    }
+}
+
 /// <summary>A snapshot of the port scan, with each figure formatted for its own status column.</summary>
-public sealed record PortProgress(long Done, long Total, int HostsDone, int Hosts, int OpenPorts, TimeSpan Elapsed)
+public sealed record PortProgress(long Done, long Total, int HostsDone, int Hosts, int OpenPorts, TimeSpan? TimeLeft)
 {
     private static readonly System.Globalization.CultureInfo Invariant = System.Globalization.CultureInfo.InvariantCulture;
 
@@ -697,17 +734,8 @@ public sealed record PortProgress(long Done, long Total, int HostsDone, int Host
     public string PercentText => string.Create(Invariant, $"{Percent:0.0}%");
     public string HostsText => $"{HostsDone} / {Hosts}";
 
-    public string TimeLeftText
-    {
-        get
-        {
-            // Too early and the estimate swings wildly.
-            if (Done == 0 || Done >= Total || Elapsed < TimeSpan.FromSeconds(10)) return "-";
-
-            var left = TimeSpan.FromSeconds(Elapsed.TotalSeconds * (Total - Done) / Done);
-            return left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes} min"
-                : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min"
-                : "< 1 min";
-        }
-    }
+    public string TimeLeftText => TimeLeft is not TimeSpan left ? "-"
+        : left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes} min"
+        : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min"
+        : "< 1 min";
 }
