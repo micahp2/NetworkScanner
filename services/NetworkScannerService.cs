@@ -481,14 +481,23 @@ public class NetworkScannerService
                 var percent = portsDone * 100 / totalPorts;
                 if (!hostFinished && percent == lastPercent) return;
                 lastPercent = percent;
-                StatusChanged?.Invoke(this, $"Scanning ports: {percent}% ({hostsDone} of {hosts.Count} hosts done)");
+                var step = percent < 100 ? $"Scanning ports: {percent}%" : "Looking up names";
+                StatusChanged?.Invoke(this, $"{step} ({hostsDone} of {hosts.Count} hosts done)");
             }
         }
 
         ReportProgress(false);
 
+        // Not disposed: after a cancelled scan, lookups may still be waiting on it.
+        var nameGate = new SemaphoreSlim(NameLookupsAtOnce);
+
         var tasks = hosts.Select(async ip => {
             if (token.IsCancellationRequested) return;
+
+            // Started before the ports: a lookup can take longer than the port scan.
+            var nameTask = opts.ResolveDNS
+                ? LookupNameAsync(ip, async x => (await Dns.GetHostEntryAsync(x)).HostName, nameGate, NameLookupLimit, token)
+                : Task.FromResult<string?>(null);
 
             var openPorts = new List<int>();
             if (opts.Ports != null && opts.Ports.Count > 0) {
@@ -514,8 +523,7 @@ public class NetworkScannerService
             if (opts.LookupMAC && macs.TryGetValue(ip, out var mac)) res.MACAddress = mac;
             res.OpenPorts = openPorts.OrderBy(p => p).ToList();
 
-            if (opts.ResolveDNS)
-                res.Hostname = await ResolveHostnameAsync(ip, token);
+            res.Hostname = await nameTask;
 
             HostFound?.Invoke(this, res);
             Interlocked.Increment(ref hostsDone);
@@ -525,14 +533,28 @@ public class NetworkScannerService
         await Task.WhenAll(tasks);
     }
 
-    private static async Task<string?> ResolveHostnameAsync(string ip, CancellationToken token)
+    // Windows often needs 5 s or more for a reverse lookup, even when the DNS server answers at once.
+    private static readonly TimeSpan NameLookupLimit = TimeSpan.FromSeconds(15);
+    private const int NameLookupsAtOnce = 32;
+
+    /// <summary>
+    /// Looks up a host name, or null if there is none. The time limit starts when the lookup
+    /// does, so hosts waiting for their turn do not use it up.
+    /// </summary>
+    public static async Task<string?> LookupNameAsync(
+        string ip, Func<string, Task<string>> lookup, SemaphoreSlim gate, TimeSpan limit, CancellationToken token)
     {
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            cts.CancelAfter(1500);
-            var entry = await Dns.GetHostEntryAsync(ip, cts.Token);
-            return entry.HostName;
+            await gate.WaitAsync(token);
+            try
+            {
+                return await lookup(ip).WaitAsync(limit, token);
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
         catch
         {
