@@ -11,8 +11,8 @@ using Windows.UI;
 namespace NetworkScanner.Common;
 
 /// <summary>
-/// ListView table with resizable / reorderable / sortable columns and horizontal scroll,
-/// matching the Live Scan column interaction model.
+/// ListView table with resizable / reorderable / sortable columns and horizontal scroll.
+/// Used by Live Scan and Discovery; <see cref="Look"/> holds what differs between them.
 /// </summary>
 public sealed class ResizableColumnTable
 {
@@ -28,6 +28,7 @@ public sealed class ResizableColumnTable
     private readonly Grid _headerGrid;
     private readonly TranslateTransform _dragTranslation = new();
     private readonly bool _bindSearchHighlight;
+    private readonly Look _look;
 
     private double _viewportWidth;
     private int _dropIndex = -1;
@@ -46,8 +47,10 @@ public sealed class ResizableColumnTable
         IReadOnlyList<ColumnDef> columns,
         string layoutFileName,
         object itemsSource,
-        bool bindSearchHighlight = false)
+        bool bindSearchHighlight = false,
+        Look? look = null)
     {
+        _look = look ?? new Look();
         if (columns.Count == 0)
             throw new ArgumentException("At least one column is required.", nameof(columns));
 
@@ -73,8 +76,9 @@ public sealed class ResizableColumnTable
             Background = Brush(0xFF, 0x1D, 0x1F, 0x23),
             BorderBrush = Brush(0xFF, 0x33, 0x36, 0x3D),
             BorderThickness = new Thickness(0, 0, 0, 1),
+            CornerRadius = new CornerRadius(_look.HeaderCornerRadius),
             Padding = new Thickness(0),
-            Margin = new Thickness(4, 0, 4, 0)
+            Margin = new Thickness(_look.SideMargin, 0, _look.SideMargin, 0)
         };
 
         _headerGrid = new Grid();
@@ -86,15 +90,16 @@ public sealed class ResizableColumnTable
         ListView = new ListView
         {
             ItemsSource = itemsSource,
-            SelectionMode = ListViewSelectionMode.Extended,
+            SelectionMode = _look.SelectionMode,
             IsItemClickEnabled = false,
-            Background = Brush(0xFF, 0x11, 0x12, 0x14),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             ItemContainerTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection(),
             ItemContainerStyle = BuildItemContainerStyle(),
             ItemTemplate = BuildRowTemplate(),
-            Margin = new Thickness(4, 0, 4, 0)
+            Margin = new Thickness(_look.SideMargin, 0, _look.SideMargin, 0)
         };
+        if (_look.ListBackground is { } listBackground)
+            ListView.Background = new SolidColorBrush(listBackground);
         // New and recycled rows still carry the layout the template was built with.
         ListView.ContainerContentChanging += (_, args) =>
         {
@@ -128,7 +133,7 @@ public sealed class ResizableColumnTable
         Root = scroll;
     }
 
-    public FrameworkElement Root { get; }
+    public ScrollViewer Root { get; }
     public ListView ListView { get; }
     public event Action<string>? ColumnSortRequested;
 
@@ -181,7 +186,7 @@ public sealed class ResizableColumnTable
         var icon = new FontIcon
         {
             Glyph = "\uE70D",
-            FontSize = 11,
+            FontSize = _look.SortIconSize,
             Foreground = Brush(0xFF, 0x8C, 0x90, 0x98),
             Margin = new Thickness(4, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center
@@ -190,12 +195,15 @@ public sealed class ResizableColumnTable
         var label = new TextBlock
         {
             Text = def.Header,
-            FontSize = 11,
-            FontWeight = FontWeights.SemiBold,
             Opacity = 0.9,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        if (_look.CompactHeader)
+        {
+            label.FontSize = 11;
+            label.FontWeight = FontWeights.SemiBold;
+        }
 
         var stack = new StackPanel
         {
@@ -208,7 +216,8 @@ public sealed class ResizableColumnTable
         var highlight = new Border
         {
             CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(8, 6, 8, 6),
+            Padding = _look.CompactHeader ? new Thickness(8, 6, 8, 6) : new Thickness(2, 0, 10, 0),
+            MinHeight = _look.CompactHeader ? 0 : 32,
             Child = stack,
             Background = Brush(0x00, 0x00, 0x00, 0x00),
             BorderBrush = Brush(0x00, 0x00, 0x00, 0x00),
@@ -550,7 +559,7 @@ public sealed class ResizableColumnTable
         {
             sb.AppendLine(
                 "  <Border Background='{Binding SearchRowBackground}' BorderBrush='{Binding SearchRowBorderBrush}' " +
-                "BorderThickness='1' Padding='0' Margin='0'>");
+                $"BorderThickness='{_look.RowBorderThickness}' Padding='0' Margin='0'>");
         }
 
         sb.AppendLine($"    <Grid MinWidth='{TotalWidth:F0}' Padding='0' Margin='0' Background='Transparent'>");
@@ -566,15 +575,31 @@ public sealed class ResizableColumnTable
             var isLast = i == _columnOrder.Count - 1;
             var thickness = isLast ? "0" : "0,0,1,0";
             var borderBrush = isLast ? "#00000000" : "#1E2A2F36";
-            var weight = def.SemiBold ? "SemiBold" : "Normal";
             var opacity = def.Opacity.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            var background = def.BackgroundPath is null ? "" : $" Background='{{Binding {Escape(def.BackgroundPath)}}}'";
+            var path = Escape(def.BindingPath);
 
             sb.AppendLine(
-                $"      <Border Grid.Column='{i}' Tag='{Escape(key)}' BorderBrush='{borderBrush}' BorderThickness='{thickness}' Padding='8,5' Margin='0'>");
-            sb.AppendLine(
-                $"        <TextBlock Text='{{Binding {Escape(def.BindingPath)}}}' FontSize='12' FontWeight='{weight}' Opacity='{opacity}' " +
-                $"TextTrimming='CharacterEllipsis' VerticalAlignment='Center' " +
-                $"ToolTipService.ToolTip='{{Binding {Escape(def.BindingPath)}}}'/>");
+                $"      <Border Grid.Column='{i}' Tag='{Escape(key)}'{background} BorderBrush='{borderBrush}' " +
+                $"BorderThickness='{thickness}' Padding='{_look.CellPadding}' Margin='0'>");
+
+            if (def.DotBrushPath is not null)
+            {
+                sb.AppendLine(
+                    $"        <Border Width='12' Height='12' CornerRadius='6' Background='{{Binding {Escape(def.DotBrushPath)}}}' " +
+                    $"VerticalAlignment='Center' HorizontalAlignment='Left' ToolTipService.ToolTip='{{Binding {path}}}'/>");
+            }
+            else
+            {
+                // With TextSetByOwner the page writes the text itself, to highlight search matches.
+                var text = def.TextSetByOwner
+                    ? $"Tag='{Escape(key)}'"
+                    : $"Text='{{Binding {path}}}' FontSize='12' ToolTipService.ToolTip='{{Binding {path}}}'";
+                var weight = def.SemiBold ? " FontWeight='SemiBold'" : "";
+                sb.AppendLine(
+                    $"        <TextBlock {text}{weight} Opacity='{opacity}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center'/>");
+            }
+
             sb.AppendLine("      </Border>");
         }
 
@@ -630,7 +655,7 @@ public sealed class ResizableColumnTable
         }
     }
 
-    private static Style BuildItemContainerStyle()
+    private Style BuildItemContainerStyle()
     {
         var style = new Style(typeof(ListViewItem));
         style.Setters.Add(new Setter(Control.BackgroundProperty, Brush(0x00, 0x00, 0x00, 0x00)));
@@ -639,7 +664,10 @@ public sealed class ResizableColumnTable
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
         style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
-        style.Setters.Add(new Setter(Control.MinHeightProperty, 0.0));
+        if (_look.CompactRows)
+            style.Setters.Add(new Setter(Control.MinHeightProperty, 0.0));
+        else
+            style.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Stretch));
         return style;
     }
 
@@ -671,7 +699,24 @@ public sealed class ResizableColumnTable
         double DefaultWidth,
         double MinWidth = 50,
         double Opacity = 1.0,
-        bool SemiBold = false);
+        bool SemiBold = false,
+        string? BackgroundPath = null,
+        string? DotBrushPath = null,
+        bool TextSetByOwner = false);
+
+    /// <summary>Appearance and selection behavior. The defaults are the compact Discovery look.</summary>
+    public sealed record Look
+    {
+        public ListViewSelectionMode SelectionMode { get; init; } = ListViewSelectionMode.Extended;
+        public Color? ListBackground { get; init; } = Color.FromArgb(0xFF, 0x11, 0x12, 0x14);
+        public bool CompactHeader { get; init; } = true;
+        public bool CompactRows { get; init; } = true;
+        public double HeaderCornerRadius { get; init; }
+        public double SortIconSize { get; init; } = 11;
+        public double SideMargin { get; init; } = 4;
+        public string CellPadding { get; init; } = "8,5";
+        public int RowBorderThickness { get; init; } = 1;
+    }
 
     private sealed class LayoutItem
     {
