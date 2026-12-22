@@ -9,8 +9,7 @@ public interface IScannerBackend
     Task<IReadOnlyList<ScanResultRow>> ScanAsync(
         string ipRanges,
         string ports,
-        bool scanIPv4,
-        bool scanIPv6,
+        ScanOptions settings,
         CancellationToken token,
         Action<ScanResultRow>? onHostFound = null,
         Action<string>? onStatus = null);

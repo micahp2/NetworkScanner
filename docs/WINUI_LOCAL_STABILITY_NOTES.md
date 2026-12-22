@@ -2,6 +2,12 @@
 
 This repository's WinUI 3 app (`NetworkScanner`) has a compatibility mode for this machine.
 
+## Update 2026-12-21
+
+On Windows App SDK 2.7.2, page and window XAML loaded without errors on the same PC (Debug build).
+`MainWindow` is XAML again. The pages are still built in code and can move to XAML one at a time.
+The notes below describe the older 1.6 setup.
+
 ## Why compatibility mode is enabled
 
 On this environment, several page/window XAML files throw runtime `XamlParseException` despite successful compilation. To keep the prototype usable, startup shell and pages are constructed in C# code-behind instead of loading page/window XAML.

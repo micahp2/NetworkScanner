@@ -21,10 +21,10 @@ public sealed class AboutPage : Page
             FontWeight = FontWeights.SemiBold
         });
 
-        var version = typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "1.0.14";
+        var version = typeof(AboutPage).Assembly.GetName().Version?.ToString(3) ?? "1.0.15";
         panel.Children.Add(new TextBlock
         {
-            Text = $"Network Scanner\nVersion {version}\nCompatibility mode enabled for local XAML stability.",
+            Text = $"Network Scanner\nVersion {version}",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.8
         });

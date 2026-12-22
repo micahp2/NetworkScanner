@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -21,7 +21,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Dapper" Version="2.1.35" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.8" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,6 +32,8 @@
     <Compile Include="..\services\DatabaseService.cs" Link="Core\Services\DatabaseService.cs" />
     <Compile Include="..\services\DeviceEnrichmentService.cs" Link="Core\Services\DeviceEnrichmentService.cs" />
     <Compile Include="..\services\NetworkScannerService.cs" Link="Core\Services\NetworkScannerService.cs" />
+    <Compile Include="..\NetworkScanner\Common\ColumnDrop.cs" Link="Common\ColumnDrop.cs" />
+    <Compile Include="..\NetworkScanner\Common\CollectionSync.cs" Link="Common\CollectionSync.cs" />
     <Compile Include="..\Core\DeviceIdentityHelper.cs" Link="Core\DeviceIdentityHelper.cs" />
     <Compile Include="..\Core\NetworkScannerUtils.cs" Link="Core\NetworkScannerUtils.cs" />
     <Compile Include="..\Core\MDnsPacketMonitor.cs" Link="Core\MDnsPacketMonitor.cs" />

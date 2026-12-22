@@ -10,13 +10,12 @@ public sealed class RealScannerBackend : IScannerBackend
     public async Task<IReadOnlyList<ScanResultRow>> ScanAsync(
         string ipRanges,
         string ports,
-        bool scanIPv4,
-        bool scanIPv6,
+        ScanOptions settings,
         CancellationToken token,
         Action<ScanResultRow>? onHostFound = null,
         Action<string>? onStatus = null)
     {
-        var options = BuildOptions(ipRanges, ports, scanIPv4, scanIPv6);
+        var options = BuildOptions(ipRanges, ports, settings);
         var service = new NetworkScannerService();
 
         var rows = new List<ScanResultRow>();
@@ -77,7 +76,7 @@ public sealed class RealScannerBackend : IScannerBackend
         return await NetworkScannerService.ScanPortsForHostAsync(ip, parsed, portTimeoutMs, token, progress, openPortProgress != null ? openPortProgress.Report : null);
     }
 
-    private static ScanOptions BuildOptions(string ipRanges, string ports, bool scanIPv4, bool scanIPv6)
+    private static ScanOptions BuildOptions(string ipRanges, string ports, ScanOptions settings)
     {
         var ranges = (ipRanges ?? string.Empty)
             .Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
@@ -91,13 +90,12 @@ public sealed class RealScannerBackend : IScannerBackend
         {
             IPRanges = ranges.Count > 0 ? ranges : new List<string> { "192.168.1.0/24" },
             Ports = parsedPorts.Count > 0 ? parsedPorts : new List<int> { 22, 53, 80, 443, 3306, 8080, 8443 },
-            ScanIPv4 = scanIPv4,
-            ScanIPv6 = scanIPv6,
-            ResolveDNS = true,
-            LookupMAC = true,
-            LookupVendor = true,
-            PingTimeout = 3000,
-            PortTimeout = 1500
+            ScanIPv4 = settings.ScanIPv4,
+            ScanIPv6 = settings.ScanIPv6,
+            ResolveDNS = settings.ResolveDNS,
+            LookupMAC = settings.LookupMAC,
+            PingTimeout = settings.PingTimeout,
+            PortTimeout = settings.PortTimeout
         };
     }
 
