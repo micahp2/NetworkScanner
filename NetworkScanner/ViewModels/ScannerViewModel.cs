@@ -216,13 +216,34 @@ public class ScannerViewModel : ObservableObject
         set => SetProperty(ref _statusText, value);
     }
 
-    private double? _scanProgress;
+    private PortProgress? _scanProgress;
+    private int _liveCount;
+    private int _cachedCount;
+    private int _totalCount;
 
-    /// <summary>Percent of the current scan step, or null while its size is unknown.</summary>
-    public double? ScanProgress
+    /// <summary>The port scan's figures, or null before its size is known.</summary>
+    public PortProgress? ScanProgress
     {
         get => _scanProgress;
         set => SetProperty(ref _scanProgress, value);
+    }
+
+    public int LiveCount
+    {
+        get => _liveCount;
+        private set => SetProperty(ref _liveCount, value);
+    }
+
+    public int CachedCount
+    {
+        get => _cachedCount;
+        private set => SetProperty(ref _cachedCount, value);
+    }
+
+    public int TotalCount
+    {
+        get => _totalCount;
+        private set => SetProperty(ref _totalCount, value);
     }
 
     public string SearchText
@@ -607,7 +628,7 @@ public class ScannerViewModel : ObservableObject
                     _lastBackendStatus = status;
                     UpdateStatusWithCounts(status);
                 }),
-                onProgress: percent => RunOnUi(() => ScanProgress = percent));
+                onProgress: progress => RunOnUi(() => ScanProgress = progress));
 
             token.ThrowIfCancellationRequested();
 
@@ -850,10 +871,8 @@ public class ScannerViewModel : ObservableObject
 
                 RunOnUi(() =>
                 {
-                    var live = Results.Count(r => !r.IsCached);
-                    var cached = Results.Count(r => r.IsCached);
-                    var total = Results.Count;
-                    StatusText = $"Next scan in {minutes:D2}:{seconds:D2} | Live: {live} | Cached: {cached} | Total: {total}";
+UpdateCounts();
+                    StatusText = $"Next scan in {minutes:D2}:{seconds:D2}";
                 });
 
                 await Task.Delay(1000, token);
@@ -1156,12 +1175,15 @@ public class ScannerViewModel : ObservableObject
             _lastBackendStatus = phase;
         }
 
-        var live = _allResults.Count(r => !r.IsCached);
-        var cached = _allResults.Count(r => r.IsCached);
-        var total = _allResults.Count;
+        UpdateCounts();
+        StatusText = string.IsNullOrWhiteSpace(_lastBackendStatus) ? "Ready" : _lastBackendStatus;
+    }
 
-        var prefix = string.IsNullOrWhiteSpace(_lastBackendStatus) ? "Ready" : _lastBackendStatus;
-        StatusText = $"{prefix} | Live: {live} | Cached: {cached} | Total: {total}";
+    private void UpdateCounts()
+    {
+        LiveCount = _allResults.Count(r => !r.IsCached);
+        CachedCount = _allResults.Count(r => r.IsCached);
+        TotalCount = _allResults.Count;
     }
 
     private static long IPv4SortKey(string ip)
@@ -1516,9 +1538,8 @@ public class ScannerViewModel : ObservableObject
     }
     private void RefreshStatus()
     {
-        var live = _allResults.Count(r => !r.IsCached);
-        var cached = _allResults.Count(r => r.IsCached);
-        StatusText = $"Live: {live} | Cached: {cached} | Total: {_allResults.Count}";
+        UpdateCounts();
+        StatusText = "Ready";
     }
 
     private void LogMockAction(string message)

@@ -35,6 +35,11 @@ public sealed partial class ScannerPage : Page
     private Point _middleScrollStartPoint;
     private DispatcherTimer? _middleScrollTimer;
     private ProgressBar _scanProgressBar = null!;
+    private TextBlock _portsValue = null!;
+    private TextBlock _percentValue = null!;
+    private TextBlock _hostsValue = null!;
+    private TextBlock _openValue = null!;
+    private TextBlock _timeLeftValue = null!;
     private double _middleScrollVelocityX;
     private double _middleScrollVelocityY;
 
@@ -497,6 +502,7 @@ public sealed partial class ScannerPage : Page
 
         var statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         statusText.SetBinding(TextBlock.TextProperty, new Binding { Path = new PropertyPath("StatusText") });
+        Typography.SetNumeralAlignment(statusText, FontNumeralAlignment.Tabular);
         Grid.SetColumn(statusText, 0);
         footerGrid.Children.Add(statusText);
 
@@ -535,6 +541,7 @@ public sealed partial class ScannerPage : Page
         var footerStack = new StackPanel();
         footerStack.Children.Add(_scanProgressBar);
         footerStack.Children.Add(footerGrid);
+        footerStack.Children.Add(BuildStatusColumns());
         UpdateScanProgressBar();
 
         footer.Child = footerStack;
@@ -557,8 +564,54 @@ public sealed partial class ScannerPage : Page
     private void UpdateScanProgressBar()
     {
         _scanProgressBar.Visibility = ViewModel.IsScanning ? Visibility.Visible : Visibility.Collapsed;
-        _scanProgressBar.IsIndeterminate = ViewModel.IsScanning && ViewModel.ScanProgress is null or >= 100;
-        _scanProgressBar.Value = ViewModel.ScanProgress ?? 0;
+        var progress = ViewModel.ScanProgress;
+        _scanProgressBar.IsIndeterminate = ViewModel.IsScanning && progress?.Percent is null or >= 100;
+        _scanProgressBar.Value = progress?.Percent ?? 0;
+
+        _portsValue.Text = progress?.PortsText ?? "-";
+        _percentValue.Text = progress?.PercentText ?? "-";
+        _hostsValue.Text = progress?.HostsText ?? "-";
+        _openValue.Text = progress?.OpenPorts.ToString() ?? "-";
+        _timeLeftValue.Text = progress?.TimeLeftText ?? "-";
+    }
+
+    /// <summary>
+    /// The status figures, each in a column of fixed width so that nothing shifts as they change.
+    /// </summary>
+    private Grid BuildStatusColumns()
+    {
+        var grid = new Grid { Margin = new Thickness(0, 8, 0, 0), ColumnSpacing = 16 };
+
+        TextBlock Column(string header, double width)
+        {
+            var value = new TextBlock { Text = "-", TextTrimming = TextTrimming.CharacterEllipsis };
+            Typography.SetNumeralAlignment(value, FontNumeralAlignment.Tabular);
+
+            var cell = new StackPanel();
+            cell.Children.Add(new TextBlock { Text = header, FontSize = 11, Foreground = Brush(0xFF, 0x8B, 0x8F, 0x98) });
+            cell.Children.Add(value);
+            Grid.SetColumn(cell, grid.ColumnDefinitions.Count);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
+            grid.Children.Add(cell);
+            return value;
+        }
+
+        TextBlock Count(string header, string property)
+        {
+            var value = Column(header, 56);
+            value.SetBinding(TextBlock.TextProperty, new Binding { Path = new PropertyPath(property) });
+            return value;
+        }
+
+        Count("Live", nameof(ScannerViewModel.LiveCount));
+        Count("Cached", nameof(ScannerViewModel.CachedCount));
+        Count("Total", nameof(ScannerViewModel.TotalCount));
+        _portsValue = Column("Ports tried", 170);
+        _percentValue = Column("Done", 56);
+        _hostsValue = Column("Hosts done", 80);
+        _openValue = Column("Open ports", 76);
+        _timeLeftValue = Column("Time left", 100);
+        return grid;
     }
 
     private static Border Card(Thickness margin)

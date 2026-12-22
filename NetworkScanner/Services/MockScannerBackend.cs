@@ -15,7 +15,7 @@ public sealed class MockScannerBackend : IScannerBackend
         CancellationToken token,
         Action<ScanResultRow>? onHostFound = null,
         Action<string>? onStatus = null,
-        Action<double>? onProgress = null)
+        Action<PortProgress>? onProgress = null)
     {
         var now = DateTimeOffset.Now;
         var set = new List<ScanResultRow>();

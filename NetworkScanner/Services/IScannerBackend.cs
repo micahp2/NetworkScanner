@@ -13,7 +13,7 @@ public interface IScannerBackend
         CancellationToken token,
         Action<ScanResultRow>? onHostFound = null,
         Action<string>? onStatus = null,
-        Action<double>? onProgress = null);
+        Action<PortProgress>? onProgress = null);
 
     Task<IReadOnlyList<int>> ScanPortsForHostAsync(
         string ip,

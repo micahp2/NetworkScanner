@@ -14,7 +14,7 @@ public sealed class RealScannerBackend : IScannerBackend
         CancellationToken token,
         Action<ScanResultRow>? onHostFound = null,
         Action<string>? onStatus = null,
-        Action<double>? onProgress = null)
+        Action<PortProgress>? onProgress = null)
     {
         var options = BuildOptions(ipRanges, ports, settings);
         var service = new NetworkScannerService();
@@ -41,7 +41,7 @@ public sealed class RealScannerBackend : IScannerBackend
             onHostFound?.Invoke(row);
         }
 
-        void ProgressHandler(object? _, double percent) => onProgress?.Invoke(percent);
+        void ProgressHandler(object? _, PortProgress progress) => onProgress?.Invoke(progress);
 
         service.ProgressChanged += ProgressHandler;
         service.StatusChanged += StatusHandler;

@@ -20,8 +20,8 @@ public class NetworkScannerService
     public event EventHandler<ScanResult>? HostFound;
     public event EventHandler<string>? StatusChanged;
     public event EventHandler? ScanCompleted;
-    /// <summary>How far the port scan is, from 0 to 100.</summary>
-    public event EventHandler<double>? ProgressChanged;
+    /// <summary>How far the port scan is.</summary>
+    public event EventHandler<PortProgress>? ProgressChanged;
 
     private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
     private static readonly ConcurrentDictionary<string, string?> _ouiCache = new();
@@ -531,10 +531,10 @@ public class NetworkScannerService
             if (totalPorts == 0) return;
             lock (progressGate)
             {
-                var done = Interlocked.Read(ref portsDone);
-                StatusChanged?.Invoke(this, DescribePortProgress(done, totalPorts,
-                    Volatile.Read(ref hostsDone), hosts.Count, Volatile.Read(ref openFound), elapsed.Elapsed));
-                ProgressChanged?.Invoke(this, done * 100.0 / totalPorts);
+                var progress = new PortProgress(Interlocked.Read(ref portsDone), totalPorts,
+                    Volatile.Read(ref hostsDone), hosts.Count, Volatile.Read(ref openFound), elapsed.Elapsed);
+                StatusChanged?.Invoke(this, progress.Done < progress.Total ? "Scanning ports" : "Looking up names");
+                ProgressChanged?.Invoke(this, progress);
             }
         }
 
@@ -614,26 +614,6 @@ public class NetworkScannerService
         }
     }
 
-    public static string DescribePortProgress(
-        long done, long total, int hostsDone, int hosts, int openFound, TimeSpan elapsed)
-    {
-        var finished = $"{hostsDone} of {hosts} hosts done, {openFound} open ports";
-        if (done >= total) return $"Looking up names ({finished})";
-
-        var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        var text = string.Create(invariant,
-            $"Scanning ports: {done:N0} of {total:N0} ({done * 100.0 / total:0.0}%), {finished}");
-
-        // Too early and the estimate swings wildly.
-        if (done == 0 || elapsed < TimeSpan.FromSeconds(10)) return text;
-
-        var left = TimeSpan.FromSeconds(elapsed.TotalSeconds * (total - done) / done);
-        var about = left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes} min"
-            : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min"
-            : "under a minute";
-        return $"{text}, {about} left";
-    }
-
     // Windows often needs 5 s or more for a reverse lookup, even when the DNS server answers at once.
     private static readonly TimeSpan NameLookupLimit = TimeSpan.FromSeconds(15);
     private const int NameLookupsAtOnce = 32;
@@ -704,5 +684,30 @@ public class NetworkScannerService
 
         await Task.WhenAll(tasks);
         return openPorts.OrderBy(p => p).ToList();
+    }
+}
+
+/// <summary>A snapshot of the port scan, with each figure formatted for its own status column.</summary>
+public sealed record PortProgress(long Done, long Total, int HostsDone, int Hosts, int OpenPorts, TimeSpan Elapsed)
+{
+    private static readonly System.Globalization.CultureInfo Invariant = System.Globalization.CultureInfo.InvariantCulture;
+
+    public double Percent => Total == 0 ? 0 : Done * 100.0 / Total;
+    public string PortsText => string.Create(Invariant, $"{Done:N0} / {Total:N0}");
+    public string PercentText => string.Create(Invariant, $"{Percent:0.0}%");
+    public string HostsText => $"{HostsDone} / {Hosts}";
+
+    public string TimeLeftText
+    {
+        get
+        {
+            // Too early and the estimate swings wildly.
+            if (Done == 0 || Done >= Total || Elapsed < TimeSpan.FromSeconds(10)) return "-";
+
+            var left = TimeSpan.FromSeconds(Elapsed.TotalSeconds * (Total - Done) / Done);
+            return left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes} min"
+                : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min"
+                : "< 1 min";
+        }
     }
 }
