@@ -273,9 +273,6 @@ public class ScanResultRow : ObservableObject
             _portActions[port] = config;
     }
 
-    /// <summary>True for a report sent while the host is still being scanned.</summary>
-    public bool IsPartialScan { get; set; }
-
     public void SetLivePortsFromScan(string portsText)
     {
         _livePorts.Clear();

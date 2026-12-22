@@ -547,14 +547,12 @@ public class ScannerViewModel : ObservableObject
                     PortTimeout = PortTimeoutMs
                 },
                 token,
-                onHostFound: row => RunOnUi(() => QueueHostFound(row)),
+                onHostFound: row => RunOnUi(() => _ = HandleHostFoundAsync(row)),
                 onStatus: status => RunOnUi(() =>
                 {
                     _lastBackendStatus = status;
                     UpdateStatusWithCounts(status);
                 }));
-
-            await _hostQueue;
 
             token.ThrowIfCancellationRequested();
 
@@ -609,24 +607,6 @@ public class ScannerViewModel : ObservableObject
                 IsScanning = false;
                 ScanButtonText = PeriodicScanEnabled && _periodicCts != null ? "Stop" : "Scan";
             }
-        }
-    }
-
-    private Task _hostQueue = Task.CompletedTask;
-
-    // One report at a time: two for the same new host would otherwise both add a row.
-    private void QueueHostFound(ScanResultRow row) => _hostQueue = HandleAfterAsync(_hostQueue, row);
-
-    private async Task HandleAfterAsync(Task previous, ScanResultRow row)
-    {
-        await previous;
-        try
-        {
-            await HandleHostFoundAsync(row);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Host update failed: {ex}");
         }
     }
 
@@ -705,9 +685,7 @@ public class ScannerViewModel : ObservableObject
             persistTarget = incoming;
         }
 
-        // Save only the finished result, so a stopped scan cannot store half a port list.
-        if (!incoming.IsPartialScan)
-            await PersistDeviceAsync(persistTarget);
+        await PersistDeviceAsync(persistTarget);
         RefreshFilteredResults();
     }
 
