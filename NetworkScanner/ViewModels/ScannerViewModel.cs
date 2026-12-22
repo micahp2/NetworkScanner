@@ -618,9 +618,9 @@ public class ScannerViewModel : ObservableObject
         incoming.LastSeen = now;
 
         var normalizedMac = DeviceIdentityHelper.NormalizeMac(incoming.MACAddress);
-        var existingByMac = normalizedMac is not null
-            ? DeviceIdentityHelper.FindExistingRow(_allResults, normalizedMac, string.Empty, r => r.MACAddress, r => r.IPAddress)
-            : null;
+        // Every row is marked offline when a scan starts, so online means seen in this scan.
+        var existingByMac = DeviceIdentityHelper.FindRowForMac(
+            _allResults, normalizedMac, incoming.IPAddress, r => r.MACAddress, r => r.IPAddress, r => r.IsOnline);
         var existingByIp = !string.IsNullOrWhiteSpace(incoming.IPAddress)
             ? _allResults.FirstOrDefault(r => string.Equals(r.IPAddress, incoming.IPAddress, StringComparison.OrdinalIgnoreCase))
             : null;
