@@ -95,7 +95,10 @@ public sealed class RealScannerBackend : IScannerBackend
             ResolveDNS = settings.ResolveDNS,
             LookupMAC = settings.LookupMAC,
             PingTimeout = settings.PingTimeout,
-            PortTimeout = settings.PortTimeout
+            PortTimeout = settings.PortTimeout,
+            UniFiAddress = settings.UniFiAddress,
+            UniFiApiKey = settings.UniFiApiKey,
+            UniFiFingerprint = settings.UniFiFingerprint
         };
     }
 

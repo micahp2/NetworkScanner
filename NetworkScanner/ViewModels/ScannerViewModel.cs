@@ -130,6 +130,17 @@ public class ScannerViewModel : ObservableObject
         };
     }
 
+    public string UniFiAddress { get; private set; } = string.Empty;
+    public string UniFiFingerprint { get; private set; } = string.Empty;
+
+    /// <summary>Saves the gateway address and the certificate the user trusts (not the API key).</summary>
+    public void SetUniFiGateway(string address, string fingerprint)
+    {
+        UniFiAddress = address;
+        UniFiFingerprint = fingerprint;
+        SaveSettings();
+    }
+
     public void RefreshScopeFilters() => RefreshFilteredResults();
 
     public ScanResultRow? FindDeviceByIp(string? ip)
@@ -544,7 +555,10 @@ public class ScannerViewModel : ObservableObject
                     ResolveDNS = ResolveDns,
                     LookupMAC = LookupMac,
                     PingTimeout = PingTimeoutMs,
-                    PortTimeout = PortTimeoutMs
+                    PortTimeout = PortTimeoutMs,
+                    UniFiAddress = UniFiAddress,
+                    UniFiApiKey = UniFiKeyStore.Read(),
+                    UniFiFingerprint = UniFiFingerprint
                 },
                 token,
                 onHostFound: row => RunOnUi(() => _ = HandleHostFoundAsync(row)),
@@ -1561,7 +1575,9 @@ public class ScannerViewModel : ObservableObject
                 ShowOffline = ShowOffline,
                 ShowCached = ShowCached,
                 PeriodicScanEnabled = PeriodicScanEnabled,
-                PeriodicScanIntervalMinutes = PeriodicScanIntervalMinutes
+                PeriodicScanIntervalMinutes = PeriodicScanIntervalMinutes,
+                UniFiAddress = UniFiAddress,
+                UniFiFingerprint = UniFiFingerprint
             };
 
             var dir = Path.GetDirectoryName(_settingsPath);
@@ -1606,6 +1622,8 @@ public class ScannerViewModel : ObservableObject
                     ShowCached = settings.ShowCached;
                     PeriodicScanEnabled = settings.PeriodicScanEnabled;
                     PeriodicScanIntervalMinutes = settings.PeriodicScanIntervalMinutes;
+                    UniFiAddress = settings.UniFiAddress;
+                    UniFiFingerprint = settings.UniFiFingerprint;
                 }
             }
         }
@@ -1634,6 +1652,8 @@ public class ScannerScopeSettings
     public bool ShowCached { get; set; } = true;
     public bool PeriodicScanEnabled { get; set; }
     public int PeriodicScanIntervalMinutes { get; set; } = 5;
+    public string UniFiAddress { get; set; } = string.Empty;
+    public string UniFiFingerprint { get; set; } = string.Empty;
 }
 
 public class SaveFileEventArgs : EventArgs

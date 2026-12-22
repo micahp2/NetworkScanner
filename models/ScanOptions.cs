@@ -11,4 +11,9 @@ public class ScanOptions
     public bool LookupVendor { get; set; } = true;
     public bool ScanIPv4 { get; set; } = true;
     public bool ScanIPv6 { get; set; } = true;
+
+    // Optional UniFi gateway to fill in MACs and names. Held in memory only.
+    public string? UniFiAddress { get; set; }
+    public string? UniFiApiKey { get; set; }
+    public string? UniFiFingerprint { get; set; }
 }

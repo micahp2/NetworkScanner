@@ -60,6 +60,8 @@ public class NetworkScannerService
                 else
                     StatusChanged?.Invoke(this, $"Scan targets: explicit {explicitCount} (no connection-table augmentation)");
 
+                var unifiTask = LoadUniFiAsync(options, token);
+
                 var macCache = options.LookupMAC ? BuildMacCache() : new Dictionary<string, string>(StringComparer.Ordinal);
 
                 // Shuffle target candidates to randomize scanning order
@@ -75,13 +77,30 @@ public class NetworkScannerService
                     foreach (var kv in postCache) macCache[kv.Key] = kv.Value;
                 }
 
-                await ScanPortsAndReportAsync(liveHosts, options, macCache, token);
+                await ScanPortsAndReportAsync(liveHosts, options, macCache, unifiTask, token);
                 ScanCompleted?.Invoke(this, EventArgs.Empty);
             }, token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { StatusChanged?.Invoke(this, $"Error: {ex.Message}"); }
         finally { IsScanning = false; }
+    }
+
+    private async Task<Dictionary<string, UniFiClient>> LoadUniFiAsync(ScanOptions options, CancellationToken token)
+    {
+        var address = UniFiDirectory.ParseAddress(options.UniFiAddress);
+        if (address is null || string.IsNullOrWhiteSpace(options.UniFiApiKey)) return new();
+
+        try
+        {
+            using var http = UniFiDirectory.CreateClient(address, options.UniFiApiKey, options.UniFiFingerprint);
+            return await UniFiDirectory.LoadAsync(http, token);
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested) StatusChanged?.Invoke(this, $"UniFi lookup failed: {ex.Message}");
+            return new();
+        }
     }
 
     private static Dictionary<string, string> BuildMacCache()
@@ -463,7 +482,8 @@ public class NetworkScannerService
         } catch { return false; }
     }
 
-    private async Task ScanPortsAndReportAsync(List<string> hosts, ScanOptions opts, Dictionary<string, string> macs, CancellationToken token) {
+    private async Task ScanPortsAndReportAsync(List<string> hosts, ScanOptions opts, Dictionary<string, string> macs,
+        Task<Dictionary<string, UniFiClient>> unifiTask, CancellationToken token) {
         using var sem = new SemaphoreSlim(200);
 
         // Hosts are reported only after their ports finish, which can take minutes, so show progress.
@@ -524,6 +544,13 @@ public class NetworkScannerService
             res.OpenPorts = openPorts.OrderBy(p => p).ToList();
 
             res.Hostname = await nameTask;
+
+            // The gateway fills only what ARP and DNS could not.
+            if ((await unifiTask).TryGetValue(ip, out var client))
+            {
+                if (opts.LookupMAC && string.IsNullOrWhiteSpace(res.MACAddress)) res.MACAddress = client.Mac;
+                if (opts.ResolveDNS && string.IsNullOrWhiteSpace(res.Hostname)) res.Hostname = client.Name;
+            }
 
             HostFound?.Invoke(this, res);
             Interlocked.Increment(ref hostsDone);
