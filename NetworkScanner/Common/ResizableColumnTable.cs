@@ -346,6 +346,7 @@ public sealed class ResizableColumnTable
         if (_isResizingColumn) return;
 
         var highlight = (Border)sender;
+        if (!e.GetCurrentPoint(highlight).Properties.IsLeftButtonPressed) return;
         var key = _headerCells.FirstOrDefault(x => ReferenceEquals(x.Value, highlight)).Key;
         if (string.IsNullOrEmpty(key)) return;
 
@@ -359,6 +360,13 @@ public sealed class ResizableColumnTable
         if (string.IsNullOrEmpty(_draggingColumnKey) || _isResizingColumn) return;
 
         var highlight = (Border)sender;
+        if (!e.GetCurrentPoint(highlight).Properties.IsLeftButtonPressed)
+        {
+            // Released somewhere else before a drag started: forget the press.
+            if (!_isDraggingColumn) _draggingColumnKey = null;
+            return;
+        }
+
         var currentPoint = e.GetCurrentPoint(_headerGrid);
         var currentX = currentPoint.Position.X;
 

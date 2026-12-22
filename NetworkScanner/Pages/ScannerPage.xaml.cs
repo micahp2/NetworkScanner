@@ -25,7 +25,7 @@ public sealed partial class ScannerPage : Page
     private readonly StackPanel _searchInfoStrip;
     private readonly Style _darkTextBoxStyle;
     private readonly SymbolIcon _scanActionSymbol = null!;
-    private readonly Dictionary<string, Button> _sortHeaderButtons = new();
+    private readonly Dictionary<string, StackPanel> _sortHeaderContents = new();
     private readonly Dictionary<string, FontIcon> _sortHeaderIcons = new();
     private readonly Dictionary<string, Border> _sortHeaderHighlights = new();
     private readonly double[] _columnWidths = { 170, 130, 170, 90, 150, 150, 170, 130, 150, 220 };
@@ -755,36 +755,20 @@ public sealed partial class ScannerPage : Page
         {
             Orientation = Orientation.Horizontal,
             Spacing = 0,
-            HorizontalAlignment = HorizontalAlignment.Left
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = 0.95
         };
         stack.Children.Add(label);
         stack.Children.Add(icon);
 
-        var btn = new Button
-        {
-            Content = stack,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(2, 0, 10, 0),
-            Margin = new Thickness(0),
-            Background = Brush(0x00, 0x00, 0x00, 0x00),
-            BorderBrush = Brush(0x00, 0x00, 0x00, 0x00),
-            BorderThickness = new Thickness(0),
-            Foreground = Brush(0xFF, 0xF2, 0xF2, 0xF4),
-            Opacity = 0.95
-        };
-
-        btn.Click += (_, _) =>
-        {
-            ViewModel.SortBy(key);
-            UpdateSortHeaderIndicators();
-        };
-
         var highlight = new Border
         {
             CornerRadius = new CornerRadius(3),
-            Padding = new Thickness(0),
-            Child = btn,
+            // No Button inside: it captures the pointer on press, which cancels the column drag.
+            Padding = new Thickness(2, 0, 10, 0),
+            MinHeight = 32,
+            Child = stack,
             Background = Brush(0x00, 0x00, 0x00, 0x00),
             BorderBrush = Brush(0x00, 0x00, 0x00, 0x00),
             BorderThickness = new Thickness(1),
@@ -796,7 +780,7 @@ public sealed partial class ScannerPage : Page
         highlight.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Header_PointerReleased), true);
         highlight.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(Header_PointerCaptureLost), true);
 
-        _sortHeaderButtons[key] = btn;
+        _sortHeaderContents[key] = stack;
         _sortHeaderIcons[key] = icon;
         _sortHeaderHighlights[key] = highlight;
 
@@ -1108,10 +1092,10 @@ public sealed partial class ScannerPage : Page
 
     private void UpdateSortHeaderIndicators()
     {
-        foreach (var kvp in _sortHeaderButtons)
+        foreach (var kvp in _sortHeaderContents)
         {
             var key = kvp.Key;
-            var button = kvp.Value;
+            var content = kvp.Value;
             var icon = _sortHeaderIcons[key];
             var highlight = _sortHeaderHighlights[key];
 
@@ -1119,7 +1103,7 @@ public sealed partial class ScannerPage : Page
             {
                 icon.Glyph = "\uE70D";
                 icon.Foreground = Brush(0xFF, 0x8C, 0x90, 0x98);
-                button.Opacity = 1.0;
+                content.Opacity = 1.0;
                 highlight.Opacity = 0.6;
                 highlight.Background = Brush(0x80, 0x4A, 0x8D, 0xF7);
                 highlight.BorderBrush = Brush(0xFF, 0x4A, 0x8D, 0xF7);
@@ -1128,7 +1112,7 @@ public sealed partial class ScannerPage : Page
             {
                 icon.Glyph = ViewModel.IsSortAscending ? "\uE70E" : "\uE70D"; // up/down sort glyphs
                 icon.Foreground = Brush(0xFF, 0x4A, 0x8D, 0xF7);
-                button.Opacity = 1.0;
+                content.Opacity = 1.0;
                 highlight.Opacity = 1.0;
 
                 highlight.Background = Brush(0x33, 0x4A, 0x8D, 0xF7);
@@ -1138,7 +1122,7 @@ public sealed partial class ScannerPage : Page
             {
                 icon.Glyph = "\uE70D"; // neutral sort
                 icon.Foreground = Brush(0xFF, 0x8C, 0x90, 0x98);
-                button.Opacity = 0.9;
+                content.Opacity = 0.9;
                 highlight.Opacity = 1.0;
 
                 highlight.Background = Brush(0x00, 0x00, 0x00, 0x00);
@@ -1306,6 +1290,7 @@ public sealed partial class ScannerPage : Page
     private void Header_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var highlight = (Border)sender;
+        if (!e.GetCurrentPoint(highlight).Properties.IsLeftButtonPressed) return;
         var key = _sortHeaderHighlights.FirstOrDefault(x => ReferenceEquals(x.Value, highlight)).Key;
         if (string.IsNullOrEmpty(key)) return;
 
@@ -1319,6 +1304,13 @@ public sealed partial class ScannerPage : Page
         if (string.IsNullOrEmpty(_draggingColumnKey)) return;
 
         var highlight = (Border)sender;
+        if (!e.GetCurrentPoint(highlight).Properties.IsLeftButtonPressed)
+        {
+            // Released somewhere else before a drag started: forget the press.
+            if (!_isDraggingColumn) _draggingColumnKey = null;
+            return;
+        }
+
         var currentPoint = e.GetCurrentPoint(_headerGrid);
         var currentX = currentPoint.Position.X;
 
@@ -1383,7 +1375,13 @@ public sealed partial class ScannerPage : Page
         }
         else
         {
+            var clickedKey = _draggingColumnKey;
             _draggingColumnKey = null;
+            if (!_isResizingColumn)
+            {
+                ViewModel.SortBy(clickedKey);
+                UpdateSortHeaderIndicators();
+            }
         }
     }
 
