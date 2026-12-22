@@ -1534,7 +1534,11 @@ public class ScannerViewModel : ObservableObject
         ApplySortColumnHighlights();
         ApplySearchHighlights();
         UpdateStatusWithCounts();
+        RowsRefreshed?.Invoke();
     }
+
+    /// <summary>Raised after Results is updated; rows that stayed in place may hold new values.</summary>
+    public event Action? RowsRefreshed;
 
     private void SaveSettings()
     {

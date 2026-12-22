@@ -95,6 +95,12 @@ public sealed class ResizableColumnTable
             ItemTemplate = BuildRowTemplate(),
             Margin = new Thickness(4, 0, 4, 0)
         };
+        // New and recycled rows still carry the layout the template was built with.
+        ListView.ContainerContentChanging += (_, args) =>
+        {
+            if (args.ItemContainer is ListViewItem container)
+                ApplyLayoutToRow(container);
+        };
         ScrollViewer.SetHorizontalScrollBarVisibility(ListView, ScrollBarVisibility.Disabled);
         ScrollViewer.SetHorizontalScrollMode(ListView, ScrollMode.Disabled);
 
@@ -328,7 +334,6 @@ public sealed class ResizableColumnTable
             _isResizingColumn = false;
             _resizingColumnIndex = -1;
             line.Background = Brush(0x88, 0x8D, 0x96, 0xA4);
-            ListView.ItemTemplate = BuildRowTemplate();
             SaveLayout();
         }
 
@@ -411,7 +416,7 @@ public sealed class ResizableColumnTable
             if (from >= 0 && to >= 0 && from != to)
             {
                 MoveColumn(from, to);
-                ApplyOrderAndWidths(updateTemplate: true);
+                ApplyOrderAndWidths();
                 SaveLayout();
             }
 
@@ -478,7 +483,7 @@ public sealed class ResizableColumnTable
         _dropMarker.Visibility = from == to ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void ApplyOrderAndWidths(bool updateTemplate)
+    private void ApplyOrderAndWidths()
     {
         for (var i = 0; i < _columnWidths.Length; i++)
         {
@@ -494,9 +499,7 @@ public sealed class ResizableColumnTable
                 Grid.SetColumn(cell, i);
         }
 
-        if (updateTemplate)
-            ListView.ItemTemplate = BuildRowTemplate();
-
+        // No ItemTemplate swap: it rebuilds every row and flashes the table.
         ApplyWidthsToVisibleRows();
     }
 
@@ -506,28 +509,34 @@ public sealed class ResizableColumnTable
 
         foreach (var item in ListView.Items)
         {
-            if (ListView.ContainerFromItem(item) is not ListViewItem container) continue;
-            if (container.ContentTemplateRoot is not FrameworkElement root) continue;
+            if (ListView.ContainerFromItem(item) is ListViewItem container)
+                ApplyLayoutToRow(container);
+        }
+    }
 
-            var rowGrid = FindRowGrid(root);
-            if (rowGrid is null || rowGrid.ColumnDefinitions.Count < _columnWidths.Length) continue;
+    private void ApplyLayoutToRow(ListViewItem container)
+    {
+        if (container.ContentTemplateRoot is not FrameworkElement root) return;
 
-            for (var i = 0; i < _columnWidths.Length; i++)
-                rowGrid.ColumnDefinitions[i].Width = new GridLength(_columnWidths[i]);
+        var rowGrid = FindRowGrid(root);
+        if (rowGrid is null || rowGrid.ColumnDefinitions.Count < _columnWidths.Length) return;
 
-            foreach (var child in rowGrid.Children)
-            {
-                if (child is not Border cellBorder || cellBorder.Tag is not string cellTag) continue;
-                var newIndex = _columnOrder.IndexOf(cellTag);
-                if (newIndex < 0) continue;
+        rowGrid.MinWidth = _columnWidths.Sum();
+        for (var i = 0; i < _columnWidths.Length; i++)
+            rowGrid.ColumnDefinitions[i].Width = new GridLength(_columnWidths[i]);
 
-                Grid.SetColumn(cellBorder, newIndex);
-                var isLast = newIndex == _columnOrder.Count - 1;
-                cellBorder.BorderThickness = isLast ? new Thickness(0) : new Thickness(0, 0, 1, 0);
-                cellBorder.BorderBrush = isLast
-                    ? Brush(0x00, 0x00, 0x00, 0x00)
-                    : Brush(0x1E, 0x2A, 0x2F, 0x36);
-            }
+        foreach (var child in rowGrid.Children)
+        {
+            if (child is not Border cellBorder || cellBorder.Tag is not string cellTag) continue;
+            var newIndex = _columnOrder.IndexOf(cellTag);
+            if (newIndex < 0) continue;
+
+            Grid.SetColumn(cellBorder, newIndex);
+            var isLast = newIndex == _columnOrder.Count - 1;
+            cellBorder.BorderThickness = isLast ? new Thickness(0) : new Thickness(0, 0, 1, 0);
+            cellBorder.BorderBrush = isLast
+                ? Brush(0x00, 0x00, 0x00, 0x00)
+                : Brush(0x1E, 0x2A, 0x2F, 0x36);
         }
     }
 

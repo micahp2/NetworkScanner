@@ -871,6 +871,8 @@ public sealed partial class ScannerPage : Page
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+        // The cell text is written by code, not bound, so rewrite it when row values change.
+        ViewModel.RowsRefreshed += RefreshRealizedSearchHighlights;
         ViewModel.SaveFileRequested += ViewModel_SaveFileRequested;
         SyncFindPanel();
         UpdateSortHeaderIndicators();
@@ -884,6 +886,9 @@ public sealed partial class ScannerPage : Page
     {
         if (args.Item is not ScanResultRow row) return;
         if (args.ItemContainer is not ListViewItem container) return;
+
+        // New and recycled rows still carry the layout the template was built with.
+        ApplyColumnLayoutToRow(container);
 
         var rootBorder = container.ContentTemplateRoot as Border
             ?? FindDescendant<Border>(container);
@@ -1023,6 +1028,7 @@ public sealed partial class ScannerPage : Page
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+        ViewModel.RowsRefreshed -= RefreshRealizedSearchHighlights;
         ViewModel.SaveFileRequested -= ViewModel_SaveFileRequested;
         if (_middleScrollTimer != null)
         {
@@ -1047,10 +1053,6 @@ public sealed partial class ScannerPage : Page
         if (e.PropertyName is nameof(ScannerViewModel.CurrentSortColumn) or nameof(ScannerViewModel.IsSortAscending))
         {
             UpdateSortHeaderIndicators();
-            if (_resultsList is not null)
-            {
-                _resultsList.ItemTemplate = BuildTableRowTemplate();
-            }
         }
 
         if (e.PropertyName is nameof(ScannerViewModel.ScanButtonText) or nameof(ScannerViewModel.IsScanning))
@@ -1217,12 +1219,6 @@ public sealed partial class ScannerPage : Page
             _isResizingColumn = false;
             _resizingColumnIndex = -1;
             line.Background = Brush(0x88, 0x8D, 0x96, 0xA4);
-
-            if (_resultsList is not null)
-            {
-                _resultsList.ItemTemplate = BuildTableRowTemplate();
-            }
-
             SaveColumnLayout();
         }
 
@@ -1252,35 +1248,41 @@ public sealed partial class ScannerPage : Page
 
         foreach (var item in _resultsList.Items)
         {
-            if (_resultsList.ContainerFromItem(item) is not ListViewItem container) continue;
-            if (container.ContentTemplateRoot is not FrameworkElement root) continue;
+            if (_resultsList.ContainerFromItem(item) is ListViewItem container)
+                ApplyColumnLayoutToRow(container);
+        }
+    }
 
-            var rowGrid = FindDescendant<Grid>(root);
-            if (rowGrid is null) continue;
-            if (rowGrid.ColumnDefinitions.Count < _columnWidths.Length) continue;
+    private void ApplyColumnLayoutToRow(ListViewItem container)
+    {
+        if (container.ContentTemplateRoot is not FrameworkElement root) return;
 
-            for (var i = 0; i < _columnWidths.Length; i++)
+        var rowGrid = FindDescendant<Grid>(root);
+        if (rowGrid is null) return;
+        if (rowGrid.ColumnDefinitions.Count < _columnWidths.Length) return;
+
+        rowGrid.MinWidth = _columnWidths.Sum();
+        for (var i = 0; i < _columnWidths.Length; i++)
+        {
+            rowGrid.ColumnDefinitions[i].Width = new GridLength(_columnWidths[i]);
+        }
+
+        foreach (var child in rowGrid.Children)
+        {
+            if (child is Border cellBorder && cellBorder.Tag is string cellTag)
             {
-                rowGrid.ColumnDefinitions[i].Width = new GridLength(_columnWidths[i]);
-            }
-
-            foreach (var child in rowGrid.Children)
-            {
-                if (child is Border cellBorder && cellBorder.Tag is string cellTag)
+                var newIndex = _columnOrder.IndexOf(cellTag);
+                if (newIndex >= 0)
                 {
-                    var newIndex = _columnOrder.IndexOf(cellTag);
-                    if (newIndex >= 0)
+                    Grid.SetColumn(cellBorder, newIndex);
+                    if (newIndex == _columnOrder.Count - 1)
                     {
-                        Grid.SetColumn(cellBorder, newIndex);
-                        if (newIndex == _columnOrder.Count - 1)
-                        {
-                            cellBorder.BorderThickness = new Thickness(0);
-                        }
-                        else
-                        {
-                            cellBorder.BorderThickness = new Thickness(0, 0, 1, 0);
-                            cellBorder.BorderBrush = Brush(0x1E, 0x2A, 0x2F, 0x36);
-                        }
+                        cellBorder.BorderThickness = new Thickness(0);
+                    }
+                    else
+                    {
+                        cellBorder.BorderThickness = new Thickness(0, 0, 1, 0);
+                        cellBorder.BorderBrush = Brush(0x1E, 0x2A, 0x2F, 0x36);
                     }
                 }
             }
@@ -1365,7 +1367,7 @@ public sealed partial class ScannerPage : Page
             if (from >= 0 && to >= 0 && from != to)
             {
                 MoveColumn(from, to);
-                ApplyColumnOrderAndWidths(updateTemplate: true);
+                ApplyColumnOrderAndWidths();
                 SaveColumnLayout();
             }
 
@@ -1436,7 +1438,7 @@ public sealed partial class ScannerPage : Page
         _dropMarker.Visibility = from == to ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void ApplyColumnOrderAndWidths(bool updateTemplate = false)
+    private void ApplyColumnOrderAndWidths()
     {
         // 1. Update header column definitions widths
         for (var i = 0; i < _columnWidths.Length; i++)
@@ -1460,13 +1462,8 @@ public sealed partial class ScannerPage : Page
             }
         }
 
-        // 4. Update the ListView's ItemTemplate so any future row containers are built with correct columns
-        if (updateTemplate && _resultsList is not null)
-        {
-            _resultsList.ItemTemplate = BuildTableRowTemplate();
-        }
-
-        // 5. Update visible row containers in the ListView
+        // 4. Update visible rows. Others are fixed up in ContainerContentChanging; swapping the
+        //    ItemTemplate would rebuild every row and flash the table.
         ApplyColumnWidthsToVisibleRows();
     }
 
