@@ -18,7 +18,10 @@ public static class ScanResultRowIdentity
             target.Vendor = incoming.Vendor;
         if (!string.IsNullOrWhiteSpace(incoming.IPv6Address))
             target.IPv6Address = incoming.IPv6Address;
-        if (!string.IsNullOrWhiteSpace(incoming.OpenPorts))
+        // A partial report only adds ports; the finished one replaces the list.
+        if (incoming.IsPartialScan)
+            target.MergeLivePorts(ParseOpenPorts(incoming.OpenPorts));
+        else if (!string.IsNullOrWhiteSpace(incoming.OpenPorts))
             target.SetLivePortsFromScan(incoming.OpenPorts);
         else
             target.SetLivePortsFromScan(string.Empty);

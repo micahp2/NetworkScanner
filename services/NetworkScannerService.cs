@@ -66,7 +66,11 @@ public class NetworkScannerService
                 var shuffledCandidates = candidates.ToList();
                 NetworkScanner.Core.NetworkScannerUtils.Shuffle(shuffledCandidates);
 
-                var liveHosts = await PingAllAsync(shuffledCandidates, options, token);
+                // Report each host the moment it answers; details follow as further reports for the same IP.
+                void Announce(string ip) => HostFound?.Invoke(this, PartialResult(
+                    ip, options.LookupMAC ? BuildMacCache() : macCache, null, new List<int>()));
+
+                var liveHosts = await PingAllAsync(shuffledCandidates, options, Announce, token);
                 
                 if (options.LookupMAC && liveHosts.Count > 0)
                 {
@@ -193,33 +197,40 @@ public class NetworkScannerService
 
     public void StopScan() => _cancellationTokenSource?.Cancel();
 
-    private async Task<List<string>> PingAllAsync(IEnumerable<string> candidates, ScanOptions options, CancellationToken token)
+    private async Task<List<string>> PingAllAsync(IEnumerable<string> candidates, ScanOptions options, Action<string> onAlive, CancellationToken token)
     {
         try
         {
             StatusChanged?.Invoke(this, "Starting stateless ICMP host discovery...");
-            return await PingAllStatelessAsync(candidates, options, token);
+            return await PingAllStatelessAsync(candidates, options, onAlive, token);
         }
         catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AccessDenied)
         {
             StatusChanged?.Invoke(this, "Raw socket access denied (requires Admin). Falling back to managed ping...");
-            return await PingAllLegacyAsync(candidates, options, token);
+            return await PingAllLegacyAsync(candidates, options, onAlive, token);
         }
         catch (Exception ex)
         {
             StatusChanged?.Invoke(this, $"Stateless ICMP failed ({ex.Message}). Falling back to managed ping...");
-            return await PingAllLegacyAsync(candidates, options, token);
+            return await PingAllLegacyAsync(candidates, options, onAlive, token);
         }
     }
 
-    private async Task<List<string>> PingAllLegacyAsync(IEnumerable<string> candidates, ScanOptions options, CancellationToken token)
+    private async Task<List<string>> PingAllLegacyAsync(IEnumerable<string> candidates, ScanOptions options, Action<string> onAlive, CancellationToken token)
     {
         var liveHosts = new ConcurrentBag<string>();
         var sem = new SemaphoreSlim(50);
         var tasks = candidates.Select(async ip => {
             if (token.IsCancellationRequested) return;
             await sem.WaitAsync(token);
-            try { if (await PingHostAsync(ip, options.PingTimeout, token)) liveHosts.Add(ip); }
+            try
+            {
+                if (await PingHostAsync(ip, options.PingTimeout, token))
+                {
+                    liveHosts.Add(ip);
+                    onAlive(ip);
+                }
+            }
             finally { sem.Release(); }
         });
         await Task.WhenAll(tasks);
@@ -234,7 +245,7 @@ public class NetworkScannerService
         } catch { return false; }
     }
 
-    private async Task<List<string>> PingAllStatelessAsync(IEnumerable<string> candidates, ScanOptions options, CancellationToken token)
+    private async Task<List<string>> PingAllStatelessAsync(IEnumerable<string> candidates, ScanOptions options, Action<string> onAlive, CancellationToken token)
     {
         var ipv4Targets = new List<IPAddress>();
         var ipv6Targets = new List<IPAddress>();
@@ -255,18 +266,18 @@ public class NetworkScannerService
 
         if (ipv4Targets.Count > 0)
         {
-            tasks.Add(RunStatelessPingV4Async(ipv4Targets, options.PingTimeout, responsiveHosts, token));
+            tasks.Add(RunStatelessPingV4Async(ipv4Targets, options.PingTimeout, responsiveHosts, onAlive, token));
         }
         if (ipv6Targets.Count > 0)
         {
-            tasks.Add(RunStatelessPingV6Async(ipv6Targets, options.PingTimeout, responsiveHosts, token));
+            tasks.Add(RunStatelessPingV6Async(ipv6Targets, options.PingTimeout, responsiveHosts, onAlive, token));
         }
 
         await Task.WhenAll(tasks);
         return responsiveHosts.ToList();
     }
 
-    private async Task RunStatelessPingV4Async(List<IPAddress> targets, int timeoutMs, ConcurrentBag<string> responsiveHosts, CancellationToken token)
+    private async Task RunStatelessPingV4Async(List<IPAddress> targets, int timeoutMs, ConcurrentBag<string> responsiveHosts, Action<string> onAlive, CancellationToken token)
     {
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Raw, ProtocolType.Icmp);
         socket.Bind(new IPEndPoint(IPAddress.Any, 0));
@@ -303,6 +314,7 @@ public class NetworkScannerService
                                 if (seenResponses.TryAdd(responderIp, true))
                                 {
                                     responsiveHosts.Add(responderIp);
+                                    onAlive(responderIp);
                                 }
                             }
                         }
@@ -359,7 +371,7 @@ public class NetworkScannerService
         await receiverTask;
     }
 
-    private async Task RunStatelessPingV6Async(List<IPAddress> targets, int timeoutMs, ConcurrentBag<string> responsiveHosts, CancellationToken token)
+    private async Task RunStatelessPingV6Async(List<IPAddress> targets, int timeoutMs, ConcurrentBag<string> responsiveHosts, Action<string> onAlive, CancellationToken token)
     {
         using var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Raw, ProtocolType.IcmpV6);
         socket.Bind(new IPEndPoint(IPAddress.IPv6Any, 0));
@@ -393,6 +405,7 @@ public class NetworkScannerService
                                 if (seenResponses.TryAdd(responderIp, true))
                                 {
                                     responsiveHosts.Add(responderIp);
+                                    onAlive(responderIp);
                                 }
                             }
                         }
@@ -491,6 +504,27 @@ public class NetworkScannerService
             if (token.IsCancellationRequested) return;
 
             var openPorts = new List<int>();
+            string? hostname = null;
+
+            void ReportSoFar()
+            {
+                List<int> soFar;
+                lock (openPorts) soFar = openPorts.OrderBy(p => p).ToList();
+                HostFound?.Invoke(this, PartialResult(ip, macs, hostname, soFar));
+            }
+
+            // The MAC table was read again after the ping sweep, so send that straight away.
+            ReportSoFar();
+
+            async Task ResolveNameAsync()
+            {
+                if (!opts.ResolveDNS) return;
+                hostname = await ResolveHostnameAsync(ip, token);
+                if (hostname != null) ReportSoFar();
+            }
+
+            var nameTask = ResolveNameAsync();
+
             if (opts.Ports != null && opts.Ports.Count > 0) {
                 var portTasks = opts.Ports.Select(async port => {
                     if (token.IsCancellationRequested) return;
@@ -500,6 +534,7 @@ public class NetworkScannerService
                             lock (openPorts) {
                                 openPorts.Add(port);
                             }
+                            ReportSoFar();
                         }
                     } finally {
                         sem.Release();
@@ -510,19 +545,23 @@ public class NetworkScannerService
                 await Task.WhenAll(portTasks);
             }
 
-            var res = new ScanResult { IPAddress = ip, IsResponsive = true };
-            if (opts.LookupMAC && macs.TryGetValue(ip, out var mac)) res.MACAddress = mac;
-            res.OpenPorts = openPorts.OrderBy(p => p).ToList();
+            await nameTask;
 
-            if (opts.ResolveDNS)
-                res.Hostname = await ResolveHostnameAsync(ip, token);
-
+            var res = PartialResult(ip, macs, hostname, openPorts.OrderBy(p => p).ToList());
+            res.IsPartial = false;
             HostFound?.Invoke(this, res);
             Interlocked.Increment(ref hostsDone);
             ReportProgress(true);
         });
 
         await Task.WhenAll(tasks);
+    }
+
+    private static ScanResult PartialResult(string ip, Dictionary<string, string> macs, string? hostname, List<int> openPorts)
+    {
+        var result = new ScanResult { IPAddress = ip, IsResponsive = true, IsPartial = true, Hostname = hostname, OpenPorts = openPorts };
+        if (macs.TryGetValue(ip, out var mac)) result.MACAddress = mac;
+        return result;
     }
 
     private static async Task<string?> ResolveHostnameAsync(string ip, CancellationToken token)

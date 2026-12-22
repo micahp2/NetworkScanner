@@ -68,6 +68,8 @@ public class ScanResult : INotifyPropertyChanged
 
     public DateTime ScanTime      { get => _scanTime;      set => Set(ref _scanTime, value); }
     public bool     IsResponsive  { get => _isResponsive;  set => Set(ref _isResponsive, value); }
+    /// <summary>True while the host is still being scanned; more details will follow.</summary>
+    public bool     IsPartial     { get; set; }
     /// <summary>Set by the search UI to highlight matching rows. Not persisted.</summary>
     public bool   IsSearchMatch { get => _isSearchMatch; set => Set(ref _isSearchMatch, value); }
     /// <summary>Current search term ?" drives per-cell text highlight. Not persisted.</summary>

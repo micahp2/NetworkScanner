@@ -18,8 +18,8 @@ public sealed class RealScannerBackend : IScannerBackend
         var options = BuildOptions(ipRanges, ports, settings);
         var service = new NetworkScannerService();
 
-        var rows = new List<ScanResultRow>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A host is reported several times as its details arrive; keep the latest of each.
+        var rows = new Dictionary<string, ScanResultRow>(StringComparer.OrdinalIgnoreCase);
         var gate = new object();
 
         void StatusHandler(object? _, string status)
@@ -33,8 +33,7 @@ public sealed class RealScannerBackend : IScannerBackend
             lock (gate)
             {
                 var key = string.IsNullOrWhiteSpace(row.IPAddress) ? Guid.NewGuid().ToString("N") : row.IPAddress;
-                if (!seen.Add(key)) return;
-                rows.Add(row);
+                rows[key] = row;
             }
 
             onHostFound?.Invoke(row);
@@ -55,7 +54,7 @@ public sealed class RealScannerBackend : IScannerBackend
             service.HostFound -= HostHandler;
         }
 
-        return rows
+        return rows.Values
             .OrderBy(r => IPv4SortKey(r.IPAddress))
             .ThenBy(r => r.IPAddress, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -140,6 +139,7 @@ public sealed class RealScannerBackend : IScannerBackend
         {
             IsOnline = r.IsOnline || r.IsResponsive,
             IsCached = r.IsCached,
+            IsPartialScan = r.IsPartial,
             CustomName = r.CustomName ?? string.Empty,
             FirstSeen = r.FirstSeen.HasValue ? new DateTimeOffset(r.FirstSeen.Value) : null,
             LastSeen = r.LastSeen.HasValue ? new DateTimeOffset(r.LastSeen.Value) : null,
