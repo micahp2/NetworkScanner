@@ -496,51 +496,14 @@ public sealed partial class ScannerPage : Page
         // Bottom-anchored status bar
         var footer = Card(new Thickness(0, 8, 0, 0));
         footer.Background = Brush(0xFF, 0x12, 0x13, 0x16);
-        var footerGrid = new Grid();
-        footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
         var statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         statusText.SetBinding(TextBlock.TextProperty, new Binding { Path = new PropertyPath("StatusText") });
         Typography.SetNumeralAlignment(statusText, FontNumeralAlignment.Tabular);
-        Grid.SetColumn(statusText, 0);
-        footerGrid.Children.Add(statusText);
-
-        if (!IsRunningAsAdmin())
-        {
-            var adminStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            
-            var warningText = new TextBlock 
-            { 
-                Text = "⚠️ Standard User (Limited performance)", 
-                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xB3, 0x00)),
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            adminStack.Children.Add(warningText);
-
-            var restartBtn = new Button 
-            { 
-                Content = "Restart as Admin", 
-                FontSize = 11,
-                Padding = new Thickness(8, 2, 8, 2),
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
-                BorderBrush = Brush(0xFF, 0x2A, 0x2A, 0x2F),
-                BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            restartBtn.Click += (s, e) => RestartAsAdmin();
-            adminStack.Children.Add(restartBtn);
-
-            Grid.SetColumn(adminStack, 1);
-            footerGrid.Children.Add(adminStack);
-        }
-
         // Moves while a scan runs: a marquee until the port count is known, then the share done.
         _scanProgressBar = new ProgressBar { Maximum = 100, Margin = new Thickness(0, 0, 0, 8) };
         var footerStack = new StackPanel();
         footerStack.Children.Add(_scanProgressBar);
-        footerStack.Children.Add(footerGrid);
+        footerStack.Children.Add(statusText);
         footerStack.Children.Add(BuildStatusColumns());
         UpdateScanProgressBar();
 
@@ -942,37 +905,6 @@ public sealed partial class ScannerPage : Page
 
     private void UpdateSortHeaderIndicators() =>
         _table.SetSortState(ViewModel.CurrentSortColumn, ViewModel.IsSortAscending);
-
-    private static bool IsRunningAsAdmin()
-    {
-        try
-        {
-            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            var principal = new System.Security.Principal.WindowsPrincipal(identity);
-            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-        }
-        catch { return false; }
-    }
-
-    private static void RestartAsAdmin()
-    {
-        var exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-        if (string.IsNullOrEmpty(exePath)) return;
-
-        var psi = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = exePath,
-            UseShellExecute = true,
-            Verb = "runas"
-        };
-
-        try
-        {
-            System.Diagnostics.Process.Start(psi);
-            Microsoft.UI.Xaml.Application.Current.Exit();
-        }
-        catch {}
-    }
 
     private static void OpenUrl(string url)
     {

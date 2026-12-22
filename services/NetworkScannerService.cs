@@ -253,7 +253,7 @@ public class NetworkScannerService
         }
         catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AccessDenied)
         {
-            StatusChanged?.Invoke(this, "Raw socket access denied (requires Admin). Falling back to managed ping...");
+            StatusChanged?.Invoke(this, "Fast ping was refused by Windows or security software. Using the slower ping...");
             return await PingAllLegacyAsync(candidates, options, token);
         }
         catch (Exception ex)
