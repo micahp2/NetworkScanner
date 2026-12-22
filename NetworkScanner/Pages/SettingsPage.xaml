@@ -20,7 +20,8 @@
                        ValueChanged="PortTimeoutBox_ValueChanged" />
 
             <TextBlock Text="UniFi gateway (optional)" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
-            <TextBlock TextWrapping="Wrap" Text="Fills in MAC addresses and names the scan cannot find, such as on other subnets. Create the API key in UniFi under Integrations. It has the same rights as the admin who creates it; this app only reads." />
+            <TextBlock TextWrapping="Wrap" Text="Fills in MAC addresses and names the scan cannot find, such as on other subnets. The API key has the same rights as the admin who creates it; this app only reads." />
+            <TextBlock TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="To create a key:&#x0a;1. Open the gateway's own address in a browser (for example https://192.168.2.1), not unifi.ui.com.&#x0a;2. Sign in as a Super Admin or the owner. View Only admins do not see the option.&#x0a;3. Open the Network application and choose Integrations (plug icon, bottom of the left menu). Older versions have it under Settings, Control Plane, Integrations.&#x0a;4. Create an API key, copy it, and paste it below." />
             <TextBox x:Name="UniFiAddressBox" Header="Gateway address" PlaceholderText="192.168.1.1" Width="320" HorizontalAlignment="Left" />
             <PasswordBox x:Name="UniFiKeyBox" Header="API key" Width="320" HorizontalAlignment="Left" />
             <StackPanel Orientation="Horizontal" Spacing="8">
