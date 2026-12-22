@@ -20,6 +20,8 @@ public class NetworkScannerService
     public event EventHandler<ScanResult>? HostFound;
     public event EventHandler<string>? StatusChanged;
     public event EventHandler? ScanCompleted;
+    /// <summary>How far the port scan is.</summary>
+    public event EventHandler<PortProgress>? ProgressChanged;
 
     private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
     private static readonly ConcurrentDictionary<string, string?> _ouiCache = new();
@@ -251,7 +253,7 @@ public class NetworkScannerService
         }
         catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AccessDenied)
         {
-            StatusChanged?.Invoke(this, "Raw socket access denied (requires Admin). Falling back to managed ping...");
+            StatusChanged?.Invoke(this, "Fast ping was refused by Windows or security software. Using the slower ping...");
             return await PingAllLegacyAsync(candidates, options, token);
         }
         catch (Exception ex)
@@ -520,23 +522,37 @@ public class NetworkScannerService
         var totalPorts = (long)hosts.Count * (opts.Ports?.Count ?? 0);
         long portsDone = 0;
         var hostsDone = 0;
-        var lastPercent = -1L;
+        var openFound = 0;
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var progressGate = new object();
+        var estimator = new TimeLeftEstimator();
 
-        void ReportProgress(bool hostFinished)
+        void ReportProgress()
         {
+            if (totalPorts == 0) return;
             lock (progressGate)
             {
-                if (totalPorts == 0) return;
-                var percent = portsDone * 100 / totalPorts;
-                if (!hostFinished && percent == lastPercent) return;
-                lastPercent = percent;
-                var step = percent < 100 ? $"Scanning ports: {percent}%" : "Looking up names";
-                StatusChanged?.Invoke(this, $"{step} ({hostsDone} of {hosts.Count} hosts done)");
+                var done = Interlocked.Read(ref portsDone);
+                var progress = new PortProgress(done, totalPorts, Volatile.Read(ref hostsDone), hosts.Count,
+                    Volatile.Read(ref openFound), estimator.Update(done, totalPorts, elapsed.Elapsed));
+                StatusChanged?.Invoke(this, progress.Done < progress.Total ? "Scanning ports" : "Looking up names");
+                ProgressChanged?.Invoke(this, progress);
             }
         }
 
-        ReportProgress(false);
+        ReportProgress();
+
+        // A large port range takes hours and 1% can take minutes, so report on a clock.
+        using var ticking = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var ticker = Task.Run(async () =>
+        {
+            try
+            {
+                using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+                while (await timer.WaitForNextTickAsync(ticking.Token)) ReportProgress();
+            }
+            catch (OperationCanceledException) { }
+        });
 
         // Not disposed: after a cancelled scan, lookups may still be waiting on it.
         var nameGate = new SemaphoreSlim(NameLookupsAtOnce);
@@ -559,11 +575,11 @@ public class NetworkScannerService
                             lock (openPorts) {
                                 openPorts.Add(port);
                             }
+                            Interlocked.Increment(ref openFound);
                         }
                     } finally {
                         sem.Release();
                         Interlocked.Increment(ref portsDone);
-                        ReportProgress(false);
                     }
                 });
                 await Task.WhenAll(portTasks);
@@ -586,10 +602,18 @@ public class NetworkScannerService
 
             HostFound?.Invoke(this, res);
             Interlocked.Increment(ref hostsDone);
-            ReportProgress(true);
+            ReportProgress();
         });
 
-        await Task.WhenAll(tasks);
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            ticking.Cancel();
+            await ticker;
+        }
     }
 
     // Windows often needs 5 s or more for a reverse lookup, even when the DNS server answers at once.
@@ -663,4 +687,55 @@ public class NetworkScannerService
         await Task.WhenAll(tasks);
         return openPorts.OrderBy(p => p).ToList();
     }
+}
+
+/// <summary>
+/// Estimates the time left in a port scan. Connections finish in bursts as they time out, so the
+/// raw average swings from one reading to the next. This smooths it, then holds the predicted
+/// finish until the smoothed one has clearly moved, so the figure counts down steadily.
+/// </summary>
+public sealed class TimeLeftEstimator
+{
+    private const double SmoothingSeconds = 20;
+    private const double Tolerance = 0.15;
+    private static readonly TimeSpan WarmUp = TimeSpan.FromSeconds(10);
+
+    private double? _smoothed;
+    private double? _shown;
+    private double _last;
+
+    /// <summary>Returns null until there is enough to go on, and once the ports are done.</summary>
+    public TimeSpan? Update(long done, long total, TimeSpan elapsed)
+    {
+        if (done <= 0 || done >= total) return null;
+
+        var now = elapsed.TotalSeconds;
+        var finish = now * total / done;
+        var weight = 1 - Math.Exp(-(now - _last) / SmoothingSeconds);
+        _smoothed = _smoothed is double previous ? previous + (weight * (finish - previous)) : finish;
+        _last = now;
+
+        if (elapsed < WarmUp) return null;
+
+        var allowed = Math.Max(5, Tolerance * (_smoothed.Value - now));
+        if (_shown is not double shown || Math.Abs(_smoothed.Value - shown) > allowed) _shown = _smoothed;
+
+        return TimeSpan.FromSeconds(Math.Max(0, _shown.Value - now));
+    }
+}
+
+/// <summary>A snapshot of the port scan, with each figure formatted for its own status column.</summary>
+public sealed record PortProgress(long Done, long Total, int HostsDone, int Hosts, int OpenPorts, TimeSpan? TimeLeft)
+{
+    private static readonly System.Globalization.CultureInfo Invariant = System.Globalization.CultureInfo.InvariantCulture;
+
+    public double Percent => Total == 0 ? 0 : Done * 100.0 / Total;
+    public string PortsText => string.Create(Invariant, $"{Done:N0} / {Total:N0}");
+    public string PercentText => string.Create(Invariant, $"{Percent:0.0}%");
+    public string HostsText => $"{HostsDone} / {Hosts}";
+
+    public string TimeLeftText => TimeLeft is not TimeSpan left ? "-"
+        : left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes} min"
+        : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min"
+        : "< 1 min";
 }

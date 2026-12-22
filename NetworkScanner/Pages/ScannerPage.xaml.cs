@@ -34,6 +34,12 @@ public sealed partial class ScannerPage : Page
     private bool _isMiddleScrolling;
     private Point _middleScrollStartPoint;
     private DispatcherTimer? _middleScrollTimer;
+    private ProgressBar _scanProgressBar = null!;
+    private TextBlock _portsValue = null!;
+    private TextBlock _percentValue = null!;
+    private TextBlock _hostsValue = null!;
+    private TextBlock _openValue = null!;
+    private TextBlock _timeLeftValue = null!;
     private double _middleScrollVelocityX;
     private double _middleScrollVelocityY;
 
@@ -490,46 +496,18 @@ public sealed partial class ScannerPage : Page
         // Bottom-anchored status bar
         var footer = Card(new Thickness(0, 8, 0, 0));
         footer.Background = Brush(0xFF, 0x12, 0x13, 0x16);
-        var footerGrid = new Grid();
-        footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         statusText.SetBinding(TextBlock.TextProperty, new Binding { Path = new PropertyPath("StatusText") });
-        Grid.SetColumn(statusText, 0);
-        footerGrid.Children.Add(statusText);
+        Typography.SetNumeralAlignment(statusText, FontNumeralAlignment.Tabular);
+        // Moves while a scan runs: a marquee until the port count is known, then the share done.
+        _scanProgressBar = new ProgressBar { Maximum = 100, Margin = new Thickness(0, 0, 0, 8) };
+        var footerStack = new StackPanel();
+        footerStack.Children.Add(_scanProgressBar);
+        footerStack.Children.Add(statusText);
+        footerStack.Children.Add(BuildStatusColumns());
+        UpdateScanProgressBar();
 
-        if (!IsRunningAsAdmin())
-        {
-            var adminStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            
-            var warningText = new TextBlock 
-            { 
-                Text = "⚠️ Standard User (Limited performance)", 
-                Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xB3, 0x00)),
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            adminStack.Children.Add(warningText);
-
-            var restartBtn = new Button 
-            { 
-                Content = "Restart as Admin", 
-                FontSize = 11,
-                Padding = new Thickness(8, 2, 8, 2),
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
-                BorderBrush = Brush(0xFF, 0x2A, 0x2A, 0x2F),
-                BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            restartBtn.Click += (s, e) => RestartAsAdmin();
-            adminStack.Children.Add(restartBtn);
-
-            Grid.SetColumn(adminStack, 1);
-            footerGrid.Children.Add(adminStack);
-        }
-
-        footer.Child = footerGrid;
+        footer.Child = footerStack;
         Grid.SetRow(footer, 1);
         root.Children.Add(footer);
 
@@ -544,6 +522,59 @@ public sealed partial class ScannerPage : Page
         var range = string.IsNullOrWhiteSpace(ViewModel.IPRanges) ? "-" : ViewModel.IPRanges.Trim();
         var ports = string.IsNullOrWhiteSpace(ViewModel.Ports) ? "-" : ViewModel.Ports.Trim();
         _scopeSummary.Text = $"Scope: {range} • {ports}";
+    }
+
+    private void UpdateScanProgressBar()
+    {
+        _scanProgressBar.Visibility = ViewModel.IsScanning ? Visibility.Visible : Visibility.Collapsed;
+        var progress = ViewModel.ScanProgress;
+        _scanProgressBar.IsIndeterminate = ViewModel.IsScanning && progress?.Percent is null or >= 100;
+        _scanProgressBar.Value = progress?.Percent ?? 0;
+
+        _portsValue.Text = progress?.PortsText ?? "-";
+        _percentValue.Text = progress?.PercentText ?? "-";
+        _hostsValue.Text = progress?.HostsText ?? "-";
+        _openValue.Text = progress?.OpenPorts.ToString() ?? "-";
+        _timeLeftValue.Text = progress?.TimeLeftText ?? "-";
+    }
+
+    /// <summary>
+    /// The status figures, each in a column of fixed width so that nothing shifts as they change.
+    /// </summary>
+    private Grid BuildStatusColumns()
+    {
+        var grid = new Grid { Margin = new Thickness(0, 8, 0, 0), ColumnSpacing = 16 };
+
+        TextBlock Column(string header, double width)
+        {
+            var value = new TextBlock { Text = "-", TextTrimming = TextTrimming.CharacterEllipsis };
+            Typography.SetNumeralAlignment(value, FontNumeralAlignment.Tabular);
+
+            var cell = new StackPanel();
+            cell.Children.Add(new TextBlock { Text = header, FontSize = 11, Foreground = Brush(0xFF, 0x8B, 0x8F, 0x98) });
+            cell.Children.Add(value);
+            Grid.SetColumn(cell, grid.ColumnDefinitions.Count);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
+            grid.Children.Add(cell);
+            return value;
+        }
+
+        TextBlock Count(string header, string property)
+        {
+            var value = Column(header, 56);
+            value.SetBinding(TextBlock.TextProperty, new Binding { Path = new PropertyPath(property) });
+            return value;
+        }
+
+        Count("Live", nameof(ScannerViewModel.LiveCount));
+        Count("Cached", nameof(ScannerViewModel.CachedCount));
+        Count("Total", nameof(ScannerViewModel.TotalCount));
+        _portsValue = Column("Ports tried", 170);
+        _percentValue = Column("Done", 56);
+        _hostsValue = Column("Hosts done", 80);
+        _openValue = Column("Open ports", 76);
+        _timeLeftValue = Column("Time left", 100);
+        return grid;
     }
 
     private static Border Card(Thickness margin)
@@ -835,6 +866,11 @@ public sealed partial class ScannerPage : Page
             UpdateScanActionVisual();
         }
 
+        if (e.PropertyName is nameof(ScannerViewModel.IsScanning) or nameof(ScannerViewModel.ScanProgress))
+        {
+            UpdateScanProgressBar();
+        }
+
         if (e.PropertyName == nameof(ScannerViewModel.SearchHighlightVersion))
         {
             RefreshRealizedSearchHighlights();
@@ -869,37 +905,6 @@ public sealed partial class ScannerPage : Page
 
     private void UpdateSortHeaderIndicators() =>
         _table.SetSortState(ViewModel.CurrentSortColumn, ViewModel.IsSortAscending);
-
-    private static bool IsRunningAsAdmin()
-    {
-        try
-        {
-            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            var principal = new System.Security.Principal.WindowsPrincipal(identity);
-            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-        }
-        catch { return false; }
-    }
-
-    private static void RestartAsAdmin()
-    {
-        var exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-        if (string.IsNullOrEmpty(exePath)) return;
-
-        var psi = new System.Diagnostics.ProcessStartInfo
-        {
-            FileName = exePath,
-            UseShellExecute = true,
-            Verb = "runas"
-        };
-
-        try
-        {
-            System.Diagnostics.Process.Start(psi);
-            Microsoft.UI.Xaml.Application.Current.Exit();
-        }
-        catch {}
-    }
 
     private static void OpenUrl(string url)
     {

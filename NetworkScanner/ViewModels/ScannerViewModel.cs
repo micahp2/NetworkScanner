@@ -29,6 +29,8 @@ public class ScannerViewModel : ObservableObject
     private readonly ObservableCollection<string> _scanStateTransitions = new();
     private readonly IScannerBackend _backend;
     private readonly DispatcherQueue? _dispatcherQueue;
+    private DispatcherQueueTimer? _resultsRefreshTimer;
+    private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly DatabaseService _dbService;
     private readonly HashSet<string> _resultIPIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _resultMacIndex = new(StringComparer.OrdinalIgnoreCase);
@@ -214,6 +216,36 @@ public class ScannerViewModel : ObservableObject
     {
         get => _statusText;
         set => SetProperty(ref _statusText, value);
+    }
+
+    private PortProgress? _scanProgress;
+    private int _liveCount;
+    private int _cachedCount;
+    private int _totalCount;
+
+    /// <summary>The port scan's figures, or null before its size is known.</summary>
+    public PortProgress? ScanProgress
+    {
+        get => _scanProgress;
+        set => SetProperty(ref _scanProgress, value);
+    }
+
+    public int LiveCount
+    {
+        get => _liveCount;
+        private set => SetProperty(ref _liveCount, value);
+    }
+
+    public int CachedCount
+    {
+        get => _cachedCount;
+        private set => SetProperty(ref _cachedCount, value);
+    }
+
+    public int TotalCount
+    {
+        get => _totalCount;
+        private set => SetProperty(ref _totalCount, value);
     }
 
     public string SearchText
@@ -570,6 +602,7 @@ public class ScannerViewModel : ObservableObject
             });
 
             TransitionLifecycle(ScanLifecycleState.Scanning, $"Scanning with {_backend.Name} backend...");
+            ScanProgress = null;
 
             var hosts = await _backend.ScanAsync(
                 IPRanges,
@@ -596,14 +629,14 @@ public class ScannerViewModel : ObservableObject
                 {
                     _lastBackendStatus = status;
                     UpdateStatusWithCounts(status);
-                }));
+                }),
+                onProgress: progress => RunOnUi(() => ScanProgress = progress));
 
             token.ThrowIfCancellationRequested();
 
             RunOnUi(() =>
             {
-                ApplySortColumnHighlights();
-                ApplySearchHighlights();
+                RefreshFilteredResults();
                 TransitionLifecycle(ScanLifecycleState.Completed, $"Scan complete - {Results.Count} active host(s)");
 
                 if (PlayCompleteSound) App.PlayScanComplete();
@@ -624,6 +657,7 @@ public class ScannerViewModel : ObservableObject
         {
             RunOnUi(() =>
             {
+                RefreshFilteredResults();
                 TransitionLifecycle(ScanLifecycleState.Cancelled, "Scan cancelled.");
                 UpdateStatusWithCounts("Scan cancelled");
                 if (PlayStoppedSound) App.PlayScanStopped();
@@ -729,8 +763,32 @@ public class ScannerViewModel : ObservableObject
             persistTarget = incoming;
         }
 
+        ScheduleResultsRefresh();
         await PersistDeviceAsync(persistTarget);
-        RefreshFilteredResults();
+    }
+
+    /// <summary>
+    /// Short port scans report most hosts within moments of each other. Redrawing the list once
+    /// for each of them stalls the window, so reports close together share one redraw.
+    /// </summary>
+    private void ScheduleResultsRefresh()
+    {
+        if (_dispatcherQueue is null)
+        {
+            RefreshFilteredResults();
+            return;
+        }
+
+        if (_resultsRefreshTimer is null)
+        {
+            _resultsRefreshTimer = _dispatcherQueue.CreateTimer();
+            _resultsRefreshTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _resultsRefreshTimer.IsRepeating = false;
+            _resultsRefreshTimer.Tick += (_, _) => RefreshFilteredResults();
+        }
+
+        // Not restarted while waiting, so a steady stream of hosts still shows up.
+        if (!_resultsRefreshTimer.IsRunning) _resultsRefreshTimer.Start();
     }
 
     private void RegisterRowIndexes(ScanResultRow row)
@@ -839,10 +897,8 @@ public class ScannerViewModel : ObservableObject
 
                 RunOnUi(() =>
                 {
-                    var live = Results.Count(r => !r.IsCached);
-                    var cached = Results.Count(r => r.IsCached);
-                    var total = Results.Count;
-                    StatusText = $"Next scan in {minutes:D2}:{seconds:D2} | Live: {live} | Cached: {cached} | Total: {total}";
+UpdateCounts();
+                    StatusText = $"Next scan in {minutes:D2}:{seconds:D2}";
                 });
 
                 await Task.Delay(1000, token);
@@ -1145,12 +1201,15 @@ public class ScannerViewModel : ObservableObject
             _lastBackendStatus = phase;
         }
 
-        var live = _allResults.Count(r => !r.IsCached);
-        var cached = _allResults.Count(r => r.IsCached);
-        var total = _allResults.Count;
+        UpdateCounts();
+        StatusText = string.IsNullOrWhiteSpace(_lastBackendStatus) ? "Ready" : _lastBackendStatus;
+    }
 
-        var prefix = string.IsNullOrWhiteSpace(_lastBackendStatus) ? "Ready" : _lastBackendStatus;
-        StatusText = $"{prefix} | Live: {live} | Cached: {cached} | Total: {total}";
+    private void UpdateCounts()
+    {
+        LiveCount = _allResults.Count(r => !r.IsCached);
+        CachedCount = _allResults.Count(r => r.IsCached);
+        TotalCount = _allResults.Count;
     }
 
     private static long IPv4SortKey(string ip)
@@ -1460,7 +1519,18 @@ public class ScannerViewModel : ObservableObject
     {
         try
         {
-            await _dbService.UpsertDeviceAsync(ScanResultRowIdentity.ToScanResult(row));
+            // Copied here, on the row's own thread. SQLite's "async" calls block their caller,
+            // so the write itself goes to a background thread, one at a time.
+            var device = ScanResultRowIdentity.ToScanResult(row);
+            await _persistGate.WaitAsync();
+            try
+            {
+                await Task.Run(() => _dbService.UpsertDeviceAsync(device));
+            }
+            finally
+            {
+                _persistGate.Release();
+            }
         }
         catch
         {
@@ -1505,9 +1575,8 @@ public class ScannerViewModel : ObservableObject
     }
     private void RefreshStatus()
     {
-        var live = _allResults.Count(r => !r.IsCached);
-        var cached = _allResults.Count(r => r.IsCached);
-        StatusText = $"Live: {live} | Cached: {cached} | Total: {_allResults.Count}";
+        UpdateCounts();
+        StatusText = "Ready";
     }
 
     private void LogMockAction(string message)
