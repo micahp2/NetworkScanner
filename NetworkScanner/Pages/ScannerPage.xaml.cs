@@ -34,6 +34,7 @@ public sealed partial class ScannerPage : Page
     private bool _isMiddleScrolling;
     private Point _middleScrollStartPoint;
     private DispatcherTimer? _middleScrollTimer;
+    private ProgressBar _scanProgressBar = null!;
     private double _middleScrollVelocityX;
     private double _middleScrollVelocityY;
 
@@ -494,7 +495,7 @@ public sealed partial class ScannerPage : Page
         footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        var statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         statusText.SetBinding(TextBlock.TextProperty, new Binding { Path = new PropertyPath("StatusText") });
         Grid.SetColumn(statusText, 0);
         footerGrid.Children.Add(statusText);
@@ -529,7 +530,14 @@ public sealed partial class ScannerPage : Page
             footerGrid.Children.Add(adminStack);
         }
 
-        footer.Child = footerGrid;
+        // Moves while a scan runs: a marquee until the port count is known, then the share done.
+        _scanProgressBar = new ProgressBar { Maximum = 100, Margin = new Thickness(0, 0, 0, 8) };
+        var footerStack = new StackPanel();
+        footerStack.Children.Add(_scanProgressBar);
+        footerStack.Children.Add(footerGrid);
+        UpdateScanProgressBar();
+
+        footer.Child = footerStack;
         Grid.SetRow(footer, 1);
         root.Children.Add(footer);
 
@@ -544,6 +552,13 @@ public sealed partial class ScannerPage : Page
         var range = string.IsNullOrWhiteSpace(ViewModel.IPRanges) ? "-" : ViewModel.IPRanges.Trim();
         var ports = string.IsNullOrWhiteSpace(ViewModel.Ports) ? "-" : ViewModel.Ports.Trim();
         _scopeSummary.Text = $"Scope: {range} • {ports}";
+    }
+
+    private void UpdateScanProgressBar()
+    {
+        _scanProgressBar.Visibility = ViewModel.IsScanning ? Visibility.Visible : Visibility.Collapsed;
+        _scanProgressBar.IsIndeterminate = ViewModel.IsScanning && ViewModel.ScanProgress is null or >= 100;
+        _scanProgressBar.Value = ViewModel.ScanProgress ?? 0;
     }
 
     private static Border Card(Thickness margin)
@@ -833,6 +848,11 @@ public sealed partial class ScannerPage : Page
         if (e.PropertyName is nameof(ScannerViewModel.ScanButtonText) or nameof(ScannerViewModel.IsScanning))
         {
             UpdateScanActionVisual();
+        }
+
+        if (e.PropertyName is nameof(ScannerViewModel.IsScanning) or nameof(ScannerViewModel.ScanProgress))
+        {
+            UpdateScanProgressBar();
         }
 
         if (e.PropertyName == nameof(ScannerViewModel.SearchHighlightVersion))

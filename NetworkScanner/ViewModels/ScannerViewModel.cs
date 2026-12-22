@@ -216,6 +216,15 @@ public class ScannerViewModel : ObservableObject
         set => SetProperty(ref _statusText, value);
     }
 
+    private double? _scanProgress;
+
+    /// <summary>Percent of the current scan step, or null while its size is unknown.</summary>
+    public double? ScanProgress
+    {
+        get => _scanProgress;
+        set => SetProperty(ref _scanProgress, value);
+    }
+
     public string SearchText
     {
         get => _searchText;
@@ -570,6 +579,7 @@ public class ScannerViewModel : ObservableObject
             });
 
             TransitionLifecycle(ScanLifecycleState.Scanning, $"Scanning with {_backend.Name} backend...");
+            ScanProgress = null;
 
             var hosts = await _backend.ScanAsync(
                 IPRanges,
@@ -596,7 +606,8 @@ public class ScannerViewModel : ObservableObject
                 {
                     _lastBackendStatus = status;
                     UpdateStatusWithCounts(status);
-                }));
+                }),
+                onProgress: percent => RunOnUi(() => ScanProgress = percent));
 
             token.ThrowIfCancellationRequested();
 

@@ -12,7 +12,8 @@ public interface IScannerBackend
         ScanOptions settings,
         CancellationToken token,
         Action<ScanResultRow>? onHostFound = null,
-        Action<string>? onStatus = null);
+        Action<string>? onStatus = null,
+        Action<double>? onProgress = null);
 
     Task<IReadOnlyList<int>> ScanPortsForHostAsync(
         string ip,

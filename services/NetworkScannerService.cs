@@ -20,6 +20,8 @@ public class NetworkScannerService
     public event EventHandler<ScanResult>? HostFound;
     public event EventHandler<string>? StatusChanged;
     public event EventHandler? ScanCompleted;
+    /// <summary>How far the port scan is, from 0 to 100.</summary>
+    public event EventHandler<double>? ProgressChanged;
 
     private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
     private static readonly ConcurrentDictionary<string, string?> _ouiCache = new();
@@ -520,23 +522,35 @@ public class NetworkScannerService
         var totalPorts = (long)hosts.Count * (opts.Ports?.Count ?? 0);
         long portsDone = 0;
         var hostsDone = 0;
-        var lastPercent = -1L;
+        var openFound = 0;
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var progressGate = new object();
 
-        void ReportProgress(bool hostFinished)
+        void ReportProgress()
         {
+            if (totalPorts == 0) return;
             lock (progressGate)
             {
-                if (totalPorts == 0) return;
-                var percent = portsDone * 100 / totalPorts;
-                if (!hostFinished && percent == lastPercent) return;
-                lastPercent = percent;
-                var step = percent < 100 ? $"Scanning ports: {percent}%" : "Looking up names";
-                StatusChanged?.Invoke(this, $"{step} ({hostsDone} of {hosts.Count} hosts done)");
+                var done = Interlocked.Read(ref portsDone);
+                StatusChanged?.Invoke(this, DescribePortProgress(done, totalPorts,
+                    Volatile.Read(ref hostsDone), hosts.Count, Volatile.Read(ref openFound), elapsed.Elapsed));
+                ProgressChanged?.Invoke(this, done * 100.0 / totalPorts);
             }
         }
 
-        ReportProgress(false);
+        ReportProgress();
+
+        // A large port range takes hours and 1% can take minutes, so report on a clock.
+        using var ticking = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var ticker = Task.Run(async () =>
+        {
+            try
+            {
+                using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+                while (await timer.WaitForNextTickAsync(ticking.Token)) ReportProgress();
+            }
+            catch (OperationCanceledException) { }
+        });
 
         // Not disposed: after a cancelled scan, lookups may still be waiting on it.
         var nameGate = new SemaphoreSlim(NameLookupsAtOnce);
@@ -559,11 +573,11 @@ public class NetworkScannerService
                             lock (openPorts) {
                                 openPorts.Add(port);
                             }
+                            Interlocked.Increment(ref openFound);
                         }
                     } finally {
                         sem.Release();
                         Interlocked.Increment(ref portsDone);
-                        ReportProgress(false);
                     }
                 });
                 await Task.WhenAll(portTasks);
@@ -586,10 +600,38 @@ public class NetworkScannerService
 
             HostFound?.Invoke(this, res);
             Interlocked.Increment(ref hostsDone);
-            ReportProgress(true);
+            ReportProgress();
         });
 
-        await Task.WhenAll(tasks);
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            ticking.Cancel();
+            await ticker;
+        }
+    }
+
+    public static string DescribePortProgress(
+        long done, long total, int hostsDone, int hosts, int openFound, TimeSpan elapsed)
+    {
+        var finished = $"{hostsDone} of {hosts} hosts done, {openFound} open ports";
+        if (done >= total) return $"Looking up names ({finished})";
+
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var text = string.Create(invariant,
+            $"Scanning ports: {done:N0} of {total:N0} ({done * 100.0 / total:0.0}%), {finished}");
+
+        // Too early and the estimate swings wildly.
+        if (done == 0 || elapsed < TimeSpan.FromSeconds(10)) return text;
+
+        var left = TimeSpan.FromSeconds(elapsed.TotalSeconds * (total - done) / done);
+        var about = left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes} min"
+            : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min"
+            : "under a minute";
+        return $"{text}, {about} left";
     }
 
     // Windows often needs 5 s or more for a reverse lookup, even when the DNS server answers at once.
