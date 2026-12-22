@@ -466,6 +466,27 @@ public class NetworkScannerService
     private async Task ScanPortsAndReportAsync(List<string> hosts, ScanOptions opts, Dictionary<string, string> macs, CancellationToken token) {
         using var sem = new SemaphoreSlim(200);
 
+        // Hosts are reported only after their ports finish, which can take minutes, so show progress.
+        var totalPorts = (long)hosts.Count * (opts.Ports?.Count ?? 0);
+        long portsDone = 0;
+        var hostsDone = 0;
+        var lastPercent = -1L;
+        var progressGate = new object();
+
+        void ReportProgress(bool hostFinished)
+        {
+            lock (progressGate)
+            {
+                if (totalPorts == 0) return;
+                var percent = portsDone * 100 / totalPorts;
+                if (!hostFinished && percent == lastPercent) return;
+                lastPercent = percent;
+                StatusChanged?.Invoke(this, $"Scanning ports: {percent}% ({hostsDone} of {hosts.Count} hosts done)");
+            }
+        }
+
+        ReportProgress(false);
+
         var tasks = hosts.Select(async ip => {
             if (token.IsCancellationRequested) return;
 
@@ -482,6 +503,8 @@ public class NetworkScannerService
                         }
                     } finally {
                         sem.Release();
+                        Interlocked.Increment(ref portsDone);
+                        ReportProgress(false);
                     }
                 });
                 await Task.WhenAll(portTasks);
@@ -495,6 +518,8 @@ public class NetworkScannerService
                 res.Hostname = await ResolveHostnameAsync(ip, token);
 
             HostFound?.Invoke(this, res);
+            Interlocked.Increment(ref hostsDone);
+            ReportProgress(true);
         });
 
         await Task.WhenAll(tasks);
