@@ -94,6 +94,7 @@ public sealed class RealScannerBackend : IScannerBackend
             ScanIPv6 = settings.ScanIPv6,
             ResolveDNS = settings.ResolveDNS,
             LookupMAC = settings.LookupMAC,
+            LookupVendor = settings.LookupVendor,
             PingTimeout = settings.PingTimeout,
             PortTimeout = settings.PortTimeout,
             UseRouterSnmp = settings.UseRouterSnmp,

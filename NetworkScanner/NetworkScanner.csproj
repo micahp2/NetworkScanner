@@ -16,9 +16,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableMsixTooling>true</EnableMsixTooling>
     <ApplicationIcon>Assets\app_icon.ico</ApplicationIcon>
-    <Version>1.0.18</Version>
-    <AssemblyVersion>1.0.18.0</AssemblyVersion>
-    <FileVersion>1.0.18.0</FileVersion>
+    <Version>1.0.19</Version>
+    <AssemblyVersion>1.0.19.0</AssemblyVersion>
+    <FileVersion>1.0.19.0</FileVersion>
   
     <AppxMSBuildToolsPath Condition="'$(AppxMSBuildToolsPath)' == '' and Exists('C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\Microsoft.Build.Packaging.Pri.Tasks.dll')">C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\</AppxMSBuildToolsPath>
     <AppxMSBuildToolsPath Condition="'$(AppxMSBuildToolsPath)' == '' and Exists('C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\Microsoft.Build.Packaging.Pri.Tasks.dll')">C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\MSBuild\\Microsoft\\VisualStudio\\v17.0\\AppxPackage\\</AppxMSBuildToolsPath>
@@ -46,6 +46,8 @@
     <Compile Include="..\models\ScanOptions.cs" Link="Core\Models\ScanOptions.cs" />
     <Compile Include="..\models\ScanResult.cs" Link="Core\Models\ScanResult.cs" />
     <Compile Include="..\services\IPHelperAPI.cs" Link="Core\Services\IPHelperAPI.cs" />
+    <EmbeddedResource Include="..\services\Data\oui.tsv.gz" LogicalName="oui.tsv.gz" />
+    <Compile Include="..\services\OuiTable.cs" Link="Core\Services\OuiTable.cs" />
     <Compile Include="..\services\RouterArpTable.cs" Link="Core\Services\RouterArpTable.cs" />
     <Compile Include="..\services\UniFiDirectory.cs" Link="Core\Services\UniFiDirectory.cs" />
     <Compile Include="..\services\DatabaseService.cs" Link="Core\Services\DatabaseService.cs" />

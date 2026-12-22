@@ -32,6 +32,9 @@ public sealed class DeviceEnrichmentService
         var normalized = DeviceIdentityHelper.NormalizeMac(mac);
         if (normalized is null || normalized.Length < 8) return null;
 
+        if (OuiTable.Lookup(normalized) is string known) return known;
+
+        // Assigned after this build: ask online.
         var prefix = normalized[..8];
         var cached = await _db.GetCachedVendorAsync(prefix);
         if (!string.IsNullOrWhiteSpace(cached)) return cached;

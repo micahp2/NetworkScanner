@@ -115,6 +115,7 @@ public class ScannerViewModel : ObservableObject
         }
         ApplySortColumnHighlights();
         RefreshStatus();
+        _ = OuiTable.UpdateAsync();
 
         PropertyChanged += (s, e) =>
         {
@@ -550,6 +551,9 @@ public class ScannerViewModel : ObservableObject
         _scanCts?.Dispose();
         _scanCts = new CancellationTokenSource();
 
+        // Does nothing unless the manufacturer list is a month old.
+        _ = OuiTable.UpdateAsync();
+
         try
         {
             var token = _scanCts.Token;
@@ -576,6 +580,7 @@ public class ScannerViewModel : ObservableObject
                     ScanIPv6 = ScanIPv6,
                     ResolveDNS = ResolveDns,
                     LookupMAC = LookupMac,
+                    LookupVendor = LookupVendor,
                     PingTimeout = PingTimeoutMs,
                     PortTimeout = PortTimeoutMs,
                     UseRouterSnmp = UseRouterSnmp,
