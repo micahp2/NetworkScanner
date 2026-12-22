@@ -29,6 +29,8 @@ public class ScannerViewModel : ObservableObject
     private readonly ObservableCollection<string> _scanStateTransitions = new();
     private readonly IScannerBackend _backend;
     private readonly DispatcherQueue? _dispatcherQueue;
+    private DispatcherQueueTimer? _resultsRefreshTimer;
+    private readonly SemaphoreSlim _persistGate = new(1, 1);
     private readonly DatabaseService _dbService;
     private readonly HashSet<string> _resultIPIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _resultMacIndex = new(StringComparer.OrdinalIgnoreCase);
@@ -634,8 +636,7 @@ public class ScannerViewModel : ObservableObject
 
             RunOnUi(() =>
             {
-                ApplySortColumnHighlights();
-                ApplySearchHighlights();
+                RefreshFilteredResults();
                 TransitionLifecycle(ScanLifecycleState.Completed, $"Scan complete - {Results.Count} active host(s)");
 
                 if (PlayCompleteSound) App.PlayScanComplete();
@@ -656,6 +657,7 @@ public class ScannerViewModel : ObservableObject
         {
             RunOnUi(() =>
             {
+                RefreshFilteredResults();
                 TransitionLifecycle(ScanLifecycleState.Cancelled, "Scan cancelled.");
                 UpdateStatusWithCounts("Scan cancelled");
                 if (PlayStoppedSound) App.PlayScanStopped();
@@ -761,8 +763,32 @@ public class ScannerViewModel : ObservableObject
             persistTarget = incoming;
         }
 
+        ScheduleResultsRefresh();
         await PersistDeviceAsync(persistTarget);
-        RefreshFilteredResults();
+    }
+
+    /// <summary>
+    /// Short port scans report most hosts within moments of each other. Redrawing the list once
+    /// for each of them stalls the window, so reports close together share one redraw.
+    /// </summary>
+    private void ScheduleResultsRefresh()
+    {
+        if (_dispatcherQueue is null)
+        {
+            RefreshFilteredResults();
+            return;
+        }
+
+        if (_resultsRefreshTimer is null)
+        {
+            _resultsRefreshTimer = _dispatcherQueue.CreateTimer();
+            _resultsRefreshTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _resultsRefreshTimer.IsRepeating = false;
+            _resultsRefreshTimer.Tick += (_, _) => RefreshFilteredResults();
+        }
+
+        // Not restarted while waiting, so a steady stream of hosts still shows up.
+        if (!_resultsRefreshTimer.IsRunning) _resultsRefreshTimer.Start();
     }
 
     private void RegisterRowIndexes(ScanResultRow row)
@@ -1493,7 +1519,18 @@ UpdateCounts();
     {
         try
         {
-            await _dbService.UpsertDeviceAsync(ScanResultRowIdentity.ToScanResult(row));
+            // Copied here, on the row's own thread. SQLite's "async" calls block their caller,
+            // so the write itself goes to a background thread, one at a time.
+            var device = ScanResultRowIdentity.ToScanResult(row);
+            await _persistGate.WaitAsync();
+            try
+            {
+                await Task.Run(() => _dbService.UpsertDeviceAsync(device));
+            }
+            finally
+            {
+                _persistGate.Release();
+            }
         }
         catch
         {
