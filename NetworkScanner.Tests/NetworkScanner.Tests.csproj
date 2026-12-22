@@ -20,6 +20,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="Lextm.SharpSnmpLib" Version="12.5.11" />
     <PackageReference Include="Dapper" Version="2.1.35" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
@@ -29,6 +30,7 @@
     <Compile Include="..\models\ScanResult.cs" Link="Core\Models\ScanResult.cs" />
     <Compile Include="..\models\UserDeviceMetadata.cs" Link="Core\Models\UserDeviceMetadata.cs" />
     <Compile Include="..\services\IPHelperAPI.cs" Link="Core\Services\IPHelperAPI.cs" />
+    <Compile Include="..\services\RouterArpTable.cs" Link="Core\Services\RouterArpTable.cs" />
     <Compile Include="..\services\UniFiDirectory.cs" Link="Core\Services\UniFiDirectory.cs" />
     <Compile Include="..\services\DatabaseService.cs" Link="Core\Services\DatabaseService.cs" />
     <Compile Include="..\services\DeviceEnrichmentService.cs" Link="Core\Services\DeviceEnrichmentService.cs" />

@@ -130,6 +130,28 @@ public class ScannerViewModel : ObservableObject
         };
     }
 
+    private bool _useRouterSnmp = true;
+    private string _snmpCommunity = "public";
+    private string _routerAddress = string.Empty;
+
+    public bool UseRouterSnmp
+    {
+        get => _useRouterSnmp;
+        set { if (_useRouterSnmp != value) { _useRouterSnmp = value; SaveSettings(); } }
+    }
+
+    public string SnmpCommunity
+    {
+        get => _snmpCommunity;
+        set { if (_snmpCommunity != value) { _snmpCommunity = value; SaveSettings(); } }
+    }
+
+    public string RouterAddress
+    {
+        get => _routerAddress;
+        set { if (_routerAddress != value) { _routerAddress = value; SaveSettings(); } }
+    }
+
     public string UniFiAddress { get; private set; } = string.Empty;
     public string UniFiFingerprint { get; private set; } = string.Empty;
 
@@ -556,6 +578,9 @@ public class ScannerViewModel : ObservableObject
                     LookupMAC = LookupMac,
                     PingTimeout = PingTimeoutMs,
                     PortTimeout = PortTimeoutMs,
+                    UseRouterSnmp = UseRouterSnmp,
+                    SnmpCommunity = SnmpCommunity,
+                    RouterAddress = RouterAddress,
                     UniFiAddress = UniFiAddress,
                     UniFiApiKey = UniFiKeyStore.Read(),
                     UniFiFingerprint = UniFiFingerprint
@@ -1577,7 +1602,10 @@ public class ScannerViewModel : ObservableObject
                 PeriodicScanEnabled = PeriodicScanEnabled,
                 PeriodicScanIntervalMinutes = PeriodicScanIntervalMinutes,
                 UniFiAddress = UniFiAddress,
-                UniFiFingerprint = UniFiFingerprint
+                UniFiFingerprint = UniFiFingerprint,
+                UseRouterSnmp = UseRouterSnmp,
+                SnmpCommunity = SnmpCommunity,
+                RouterAddress = RouterAddress
             };
 
             var dir = Path.GetDirectoryName(_settingsPath);
@@ -1624,6 +1652,9 @@ public class ScannerViewModel : ObservableObject
                     PeriodicScanIntervalMinutes = settings.PeriodicScanIntervalMinutes;
                     UniFiAddress = settings.UniFiAddress;
                     UniFiFingerprint = settings.UniFiFingerprint;
+                    UseRouterSnmp = settings.UseRouterSnmp;
+                    SnmpCommunity = settings.SnmpCommunity;
+                    RouterAddress = settings.RouterAddress;
                 }
             }
         }
@@ -1654,6 +1685,9 @@ public class ScannerScopeSettings
     public int PeriodicScanIntervalMinutes { get; set; } = 5;
     public string UniFiAddress { get; set; } = string.Empty;
     public string UniFiFingerprint { get; set; } = string.Empty;
+    public bool UseRouterSnmp { get; set; } = true;
+    public string SnmpCommunity { get; set; } = "public";
+    public string RouterAddress { get; set; } = string.Empty;
 }
 
 public class SaveFileEventArgs : EventArgs

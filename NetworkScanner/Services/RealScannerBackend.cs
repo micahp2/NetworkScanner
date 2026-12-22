@@ -96,6 +96,9 @@ public sealed class RealScannerBackend : IScannerBackend
             LookupMAC = settings.LookupMAC,
             PingTimeout = settings.PingTimeout,
             PortTimeout = settings.PortTimeout,
+            UseRouterSnmp = settings.UseRouterSnmp,
+            SnmpCommunity = settings.SnmpCommunity,
+            RouterAddress = settings.RouterAddress,
             UniFiAddress = settings.UniFiAddress,
             UniFiApiKey = settings.UniFiApiKey,
             UniFiFingerprint = settings.UniFiFingerprint

@@ -12,6 +12,11 @@ public class ScanOptions
     public bool ScanIPv4 { get; set; } = true;
     public bool ScanIPv6 { get; set; } = true;
 
+    // Ask the router for MACs on other subnets. A blank address means the default gateways.
+    public bool UseRouterSnmp { get; set; }
+    public string SnmpCommunity { get; set; } = "public";
+    public string? RouterAddress { get; set; }
+
     // Optional UniFi gateway to fill in MACs and names. Held in memory only.
     public string? UniFiAddress { get; set; }
     public string? UniFiApiKey { get; set; }

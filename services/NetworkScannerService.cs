@@ -77,6 +77,13 @@ public class NetworkScannerService
                     foreach (var kv in postCache) macCache[kv.Key] = kv.Value;
                 }
 
+                // After the sweep, so the router has just seen the hosts that answered.
+                if (options.LookupMAC && options.UseRouterSnmp && liveHosts.Count > 0)
+                {
+                    StatusChanged?.Invoke(this, "Asking the router for MAC addresses...");
+                    foreach (var kv in await LoadRouterMacsAsync(options, token)) macCache.TryAdd(kv.Key, kv.Value);
+                }
+
                 await ScanPortsAndReportAsync(liveHosts, options, macCache, unifiTask, token);
                 ScanCompleted?.Invoke(this, EventArgs.Empty);
             }, token);
@@ -101,6 +108,29 @@ public class NetworkScannerService
             if (!token.IsCancellationRequested) StatusChanged?.Invoke(this, $"UniFi lookup failed: {ex.Message}");
             return new();
         }
+    }
+
+    private async Task<Dictionary<string, string>> LoadRouterMacsAsync(ScanOptions options, CancellationToken token)
+    {
+        var macs = new Dictionary<string, string>(StringComparer.Ordinal);
+        IReadOnlyList<IPAddress> routers = IPAddress.TryParse(options.RouterAddress?.Trim(), out var typed)
+            ? new[] { typed }
+            : RouterArpTable.DefaultGateways();
+
+        foreach (var router in routers)
+        {
+            try
+            {
+                var table = await RouterArpTable.LoadAsync(new IPEndPoint(router, 161), options.SnmpCommunity, token);
+                foreach (var kv in table) macs.TryAdd(kv.Key, kv.Value);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested)
+            {
+                StatusChanged?.Invoke(this, $"Router {router}: {ex.Message}");
+            }
+        }
+
+        return macs;
     }
 
     private static Dictionary<string, string> BuildMacCache()
