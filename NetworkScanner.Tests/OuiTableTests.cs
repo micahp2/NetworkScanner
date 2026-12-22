@@ -87,7 +87,7 @@ public class OuiTableTests
     }
 
     [Theory]
-    [InlineData("02-14-31-92-00-63", OuiTable.LocallyAssigned)]
+    [InlineData("02-14-31-92-00-63", OuiTable.PrivateMac)]
     [InlineData("", null)]
     [InlineData("28-70-4E", null)]
     public void HandlesAddressesWithoutAManufacturer(string mac, string? expected) =>

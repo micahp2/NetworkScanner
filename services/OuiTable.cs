@@ -11,7 +11,7 @@ using System.Text;
 /// </summary>
 public static class OuiTable
 {
-    public const string LocallyAssigned = "Locally assigned address";
+    public const string PrivateMac = "Private MAC";
 
     private static readonly TimeSpan UpdateEvery = TimeSpan.FromDays(30);
 
@@ -44,7 +44,7 @@ public static class OuiTable
             if (Entries.TryGetValue(hex[..length], out var name)) return name;
 
         // Randomized phone addresses and most virtual machines have no manufacturer.
-        return (Convert.ToByte(hex[..2], 16) & 2) != 0 ? LocallyAssigned : null;
+        return (Convert.ToByte(hex[..2], 16) & 2) != 0 ? PrivateMac : null;
     }
 
     /// <summary>
