@@ -57,7 +57,7 @@
                 <NavigationViewItem Content="Live Scan" Tag="live" Icon="Find" />
                 <NavigationViewItem Content="Deep Info" Tag="deep" Icon="Preview" />
                 <NavigationViewItem Content="Discovery" Tag="mdns" Icon="Map" />
-                <NavigationViewItem Content="History" Tag="history" Icon="Clock" />
+                <NavigationViewItem Content="History" Tag="history" Icon="Clock" Visibility="Collapsed" />
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="About" Tag="about" Icon="Help" />
