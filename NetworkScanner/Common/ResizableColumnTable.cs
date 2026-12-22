@@ -123,6 +123,8 @@ public sealed class ResizableColumnTable
                 _tableGrid.MinHeight = scroll.ActualHeight;
         };
 
+        PinnedScrollBar.Attach(scroll, ListView, _tableGrid);
+
         Root = scroll;
     }
 

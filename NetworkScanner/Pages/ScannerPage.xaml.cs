@@ -540,6 +540,7 @@ public sealed partial class ScannerPage : Page
             _tableGrid.MinHeight = _tableScrollViewer.ActualHeight;
         };
         _tableCard.Child = _tableScrollViewer;
+        PinnedScrollBar.Attach(_tableScrollViewer, _resultsList, _tableGrid);
 
         // Setup middle-click scrolling
         _tableCard.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnTablePointerPressed), true);
